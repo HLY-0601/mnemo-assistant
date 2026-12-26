@@ -22,12 +22,12 @@ python tests.py                   # 4 项离线测试
 > 截图：暂缺。跑起 `python web.py` 后截一张侧边栏 + 审批弹窗的图，
 > 放 `docs/screenshot.png` 再链到这里——不放假图。
 
-## 接模型（三档）
+## 接模型
 
 | 档位 | 设置 | 说明 |
 |---|---|---|
-| 中转站 | 默认 `USE_SHIRONE=1` | 走作者的中转站 deepseek-v4.1-flash，别人用不了 |
-| 任意接口 | `USE_SHIRONE=0` + `SEA_API_KEY` | OpenAI 兼容接口（DeepSeek 官方等），`SEA_MODEL` 指定模型 |
+| 任意接口 | `SEA_API_KEY` + `SEA_API_BASE` | OpenAI 兼容接口（DeepSeek 官方等），`SEA_MODEL` 指定模型 |
+| 本地模型 | `SEA_API_BASE=http://localhost:11434/v1` | Ollama 等本地推理，全离线 |
 | Mock | 都不设 | 离线演示，只验流程不花钱 |
 
 ## 功能
