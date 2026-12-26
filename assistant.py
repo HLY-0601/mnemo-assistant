@@ -170,7 +170,7 @@ class ApprovalGate:
 
 def make_backend():
     """有 SEA_API_KEY 走真模型；没有走 Mock，离线也能演示流程。"""
-    if os.getenv("USE_SHIRONE", "1") == "1":
+    if os.getenv("USE_SHIRONE") == "1":  # 作者自用中转，默认关
         return ShironeBackend()
     if os.getenv("SEA_API_KEY") or os.getenv("OPENAI_API_KEY"):
         from sea.model.api import APIBackend
