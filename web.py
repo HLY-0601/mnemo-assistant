@@ -1,8 +1,10 @@
 """网页外壳：左侧 bot 名册（头像色块）+ 右侧聊天 + 审批弹窗 + 提醒到期提示。
 标准库零依赖，ThreadingHTTPServer：聊天请求阻塞等审批时轮询接口照常响应。
+另提供 OpenAI 兼容接口（/v1/models、/v1/chat/completions），供 Sable 等
+聊天前端把三个 bot 当模型直连，见 docs/sable-fusion.md。
 运行：python web.py  打开 http://127.0.0.1:8765
 """
-import json, threading, time, urllib.parse
+import json, threading, time, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from assistant import Assistant, BOTS, due_reminders, load_history, get_status
 
@@ -18,6 +20,44 @@ def get_bot(bid):
     if bid not in bots:
         bots[bid] = Assistant(bid, approve_fn=approve_fn)
     return bots[bid]
+
+# ---- OpenAI 兼容接口：model 字段选 bot，供 Sable 自定义服务直连 ----
+def openai_models():
+    return {"object": "list", "data": [
+        {"id": bid, "object": "model", "created": 0, "owned_by": "mnemo",
+         "name": cfg["name"]} for bid, cfg in BOTS.items()]}
+
+def last_user_text(messages):
+    """取最后一条 user 消息的文本；content 可为字符串或 OpenAI 分段数组。"""
+    for m in reversed(messages or []):
+        if not isinstance(m, dict) or m.get("role") != "user":
+            continue
+        c = m.get("content")
+        if isinstance(c, str):
+            return c
+        if isinstance(c, list):
+            return "".join(p.get("text", "") for p in c
+                           if isinstance(p, dict) and p.get("type") in ("text", "input_text"))
+    return ""
+
+def openai_completion(bot_id, reply):
+    return {"id": "chatcmpl-" + uuid.uuid4().hex, "object": "chat.completion",
+            "created": int(time.time()), "model": bot_id,
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": reply}}],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}}
+
+def openai_chunks(bot_id, reply):
+    """流式 chunk 序列（Sable 固定 stream:true 并按 SSE 解析）。"""
+    cid, created = "chatcmpl-" + uuid.uuid4().hex, int(time.time())
+    def chunk(delta, finish=None):
+        return {"id": cid, "object": "chat.completion.chunk", "created": created,
+                "model": bot_id,
+                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+    yield chunk({"role": "assistant", "content": ""})
+    if reply:
+        yield chunk({"content": reply})
+    yield chunk({}, finish="stop")
 
 HTML = """<!doctype html><html lang=zh><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
@@ -134,29 +174,62 @@ setTimeout(()=>toast.style.display='none',8000)}},5000);
 </script></html>"""
 
 class H(BaseHTTPRequestHandler):
-    def _json(self, obj):
+    def _cors(self):
+        # Sable 是另一个源的静态页，跨域直连本机接口需要 CORS。
+        # 服务只绑 127.0.0.1；危险工具仍走审批门。
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+    def _json(self, obj, status=200):
         body = json.dumps(obj, ensure_ascii=False).encode()
-        self.send_response(200); self.send_header("Content-Type", "application/json")
-        self.end_headers(); self.wfile.write(body)
+        self.send_response(status); self.send_header("Content-Type", "application/json")
+        self._cors(); self.end_headers(); self.wfile.write(body)
+    def _error(self, status, message, code):
+        self._json({"error": {"message": message, "type": "invalid_request_error",
+                              "param": None, "code": code}}, status)
+    def do_OPTIONS(self):
+        self.send_response(204); self._cors(); self.end_headers()
     def do_GET(self):
         u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
         if u.path == "/":
-            self.send_response(200); self.end_headers(); self.wfile.write(HTML.encode())
+            self.send_response(200); self._cors(); self.end_headers()
+            self.wfile.write(HTML.encode())
         elif u.path == "/bots": self._json(BOTS)
+        elif u.path == "/v1/models": self._json(openai_models())
         elif u.path == "/status": self._json(get_status())
         elif u.path == "/history": self._json(load_history(q.get("bot", ["xiaoman"])[0]))
         elif u.path == "/pending":
             self._json([{"id": k, "tool": v["tool"], "args": v["args"]} for k, v in pending.items()])
         elif u.path == "/reminders/due": self._json(due_reminders())
-        else: self.send_response(404); self.end_headers()
+        else: self.send_response(404); self._cors(); self.end_headers()
     def do_POST(self):
+        path = urllib.parse.urlparse(self.path).path
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path == "/chat": self._json({"reply": get_bot(d["bot"]).chat(d["text"])})
-        elif self.path == "/approve":
+        if path == "/chat": self._json({"reply": get_bot(d["bot"]).chat(d["text"])})
+        elif path == "/v1/chat/completions": self._completions(d)
+        elif path == "/approve":
             p = pending.get(d["id"])
             if p: p["ok"] = bool(d["ok"]); p["ev"].set()
             self._json({"ok": True})
-        else: self.send_response(404); self.end_headers()
+        else: self.send_response(404); self._cors(); self.end_headers()
+    def _completions(self, d):
+        bot_id = d.get("model", "")
+        if bot_id not in BOTS:
+            return self._error(404, f"未知 model：{bot_id}，可用 {sorted(BOTS)}",
+                               "model_not_found")
+        text = last_user_text(d.get("messages")).strip()
+        if not text:
+            return self._error(400, "messages 里没有 user 文本", "empty_messages")
+        reply = get_bot(bot_id).chat(text)
+        if not d.get("stream"):
+            return self._json(openai_completion(bot_id, reply))
+        # Sable 固定 stream:true：回复整段算完后按 SSE 一次下发。
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache"); self._cors(); self.end_headers()
+        for c in openai_chunks(bot_id, reply):
+            self.wfile.write(f"data: {json.dumps(c, ensure_ascii=False)}\n\n".encode())
+        self.wfile.write(b"data: [DONE]\n\n")
     def log_message(self, *a): pass
 
 if __name__ == "__main__":
