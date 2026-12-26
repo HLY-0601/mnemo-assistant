@@ -1,4 +1,4 @@
-"""7 项断言：审批拒绝不执行 / 记忆隔离 / 先查再答前缀 / 提醒存取。
+"""8 项断言：审批拒绝不执行 / 记忆隔离 / 先查再答前缀 / 提醒存取 / OpenAI 接口。
 离线跑：USE_SHIRONE=0 且无 SEA_API_KEY 时走 Mock，不花钱。python tests.py
 """
 import os, sys, tempfile, time
@@ -65,4 +65,47 @@ title, text = parse_html("<html><head><title>标题</title><style>.a{}</style></
 assert title == "标题" and "正文一" in text and "evil" not in text, (title, text)
 assert "只支持" in browse("file:///etc/passwd")
 print("7 browse 解析 OK")
-print("全部 7 项通过")
+
+# 8 OpenAI 兼容接口：models 列三 bot、非流式格式、流式 SSE、未知 model 报错
+import threading, urllib.request, urllib.error
+from http.server import ThreadingHTTPServer
+import web as webmod
+# Mock 可能误触危险工具；测试预置拒绝审批的 bot，避免等 120 秒弹窗超时
+webmod.bots = {b: Assistant(b, approve_fn=lambda t, a: False)
+               for b in ("xiaoman", "bianji")}
+srv = ThreadingHTTPServer(("127.0.0.1", 0), webmod.H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+def call(path, payload=None):
+    req = urllib.request.Request(base + path,
+        data=_j.dumps(payload).encode() if payload else None,
+        headers={"Content-Type": "application/json", "Authorization": "Bearer mnemo-local"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.headers.get("Content-Type", ""), r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, "", e.read().decode()
+st, _, body = call("/v1/models")
+models = _j.loads(body); assert st == 200 and models["object"] == "list"
+assert [m["id"] for m in models["data"]] == ["xiaoman", "bianji", "gongcheng"], models
+msgs = [{"role": "system", "content": "x"}, {"role": "user", "content": "旧问题"},
+        {"role": "assistant", "content": "旧答"}, {"role": "user", "content": "你好"}]
+st, ct, body = call("/v1/chat/completions", {"model": "xiaoman", "messages": msgs})
+comp = _j.loads(body)
+assert st == 200 and comp["object"] == "chat.completion" and comp["model"] == "xiaoman"
+assert comp["choices"][0]["message"]["role"] == "assistant"
+assert isinstance(comp["choices"][0]["message"]["content"], str)
+assert comp["choices"][0]["finish_reason"] == "stop" and "usage" in comp
+st, ct, body = call("/v1/chat/completions",
+                    {"model": "bianji", "messages": msgs, "stream": True})
+assert st == 200 and "text/event-stream" in ct and body.rstrip().endswith("data: [DONE]"), body
+chunks = [_j.loads(l[6:]) for l in body.splitlines()
+          if l.startswith("data: ") and l != "data: [DONE]"]
+assert chunks[0]["object"] == "chat.completion.chunk"
+assert chunks[0]["choices"][0]["delta"]["role"] == "assistant"
+assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
+st, _, body = call("/v1/chat/completions", {"model": "nope", "messages": msgs})
+assert st == 404 and _j.loads(body)["error"]["code"] == "model_not_found", body
+srv.shutdown()
+print("8 OpenAI 接口 OK")
+print("全部 8 项通过")
