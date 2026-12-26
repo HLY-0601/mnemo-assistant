@@ -39,6 +39,56 @@ def data_dir():
     d = os.getenv("MNEMO_DATA_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
     os.makedirs(d, exist_ok=True); return d
 
+# ---- Skills：skills/*.md，每技能一文件（# 名称 / 说明： / 提示词：）----
+def load_skills(skills_dir=None):
+    d = skills_dir or os.path.join(_HERE, "skills"); out = []
+    if not os.path.isdir(d): return out
+    for fn in sorted(os.listdir(d)):
+        if not fn.endswith(".md"): continue
+        text = open(os.path.join(d, fn), encoding="utf-8").read()
+        name = desc = prompt = ""
+        for line in text.splitlines():
+            if line.startswith("# ") and not name: name = line[2:].strip()
+            elif line.startswith("说明："): desc = line[3:].strip()
+            elif line.startswith("提示词："): prompt = line[4:].strip()
+        if name: out.append({"name": name, "description": desc, "prompt": prompt, "file": fn})
+    return out
+SKILLS = load_skills()
+
+# ---- 内置浏览器：抓网页正文，去标签（限 http/https、超时、大小上限）----
+from html.parser import HTMLParser
+class _TextParser(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.parts = []; self.skip = 0; self.title = ""; self._in_title = False
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "noscript"): self.skip += 1
+        if tag == "title": self._in_title = True
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "noscript") and self.skip: self.skip -= 1
+        if tag == "title": self._in_title = False
+    def handle_data(self, data):
+        t = data.strip()
+        if not t or self.skip: return
+        if self._in_title: self.title += t
+        else: self.parts.append(t)
+def parse_html(page):
+    """HTML -> (标题, 正文纯文本)。"""
+    p = _TextParser(); p.feed(page)
+    return p.title.strip(), "\n".join(p.parts)
+def browse(url, timeout=20, max_bytes=512 * 1024, max_chars=8000):
+    """browse 工具：打开一个网址，返回标题+正文（截断）。"""
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        return "只支持 http/https 网址"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    raw = urllib.request.urlopen(req, timeout=timeout).read(max_bytes)
+    title, text = parse_html(raw.decode("utf-8", "ignore"))
+    return (f"标题：{title}\n{text}")[:max_chars]
+
+# ---- Bot 状态（Alma 式：哪个 agent 需要你一眼可见）----
+BOT_STATUS = {k: "idle" for k in BOTS}  # idle 空闲 / thinking 思考中 / waiting 等审批
+def set_status(bot_id, status): BOT_STATUS[bot_id] = status
+def get_status(): return dict(BOT_STATUS)
+
 # ---- 提醒/定时：存 data/reminders.json，web 端轮询到期弹出 ----
 _rem_lock = threading.Lock()
 def _rem_path(): return os.path.join(data_dir(), "reminders.json")
@@ -102,7 +152,7 @@ def append_history(bot_id, role, text):
     json.dump(hist[-200:], open(_hist_path(bot_id), "w", encoding="utf-8"), ensure_ascii=False)
 
 # ---- 审批门：这些工具执行前必须用户点头（OpenMausBot approve 机制） ----
-NEEDS_APPROVAL = {"file_write", "python_exec", "composio_execute"}
+NEEDS_APPROVAL = {"file_write", "python_exec", "composio_execute", "mcp_call"}
 
 class ApprovalGate:
     """包一层工具执行：危险工具先问，批准才放行。demo 里用回调模拟 UI 弹窗。"""
@@ -112,7 +162,9 @@ class ApprovalGate:
     def check(self, tool: str, args: dict) -> bool:
         if tool not in NEEDS_APPROVAL:
             return True
-        ok = self.approve_fn(tool, args)
+        set_status(getattr(self, "bot_id", _active_bot), "waiting")
+        try: ok = self.approve_fn(tool, args)
+        finally: set_status(getattr(self, "bot_id", _active_bot), "thinking")
         self.log.append({"tool": tool, "approved": ok})
         return ok
 
@@ -132,18 +184,25 @@ class Assistant:
         self.bot_id, self.name, self.persona = bot_id, cfg["name"], cfg["persona"]
         # 每个 bot 独立记忆目录，互不串话
         self.memory = MemoryEngine(root=os.path.join(data_dir(), f"memory-{bot_id}"))
-        self.gate = ApprovalGate(approve_fn)
+        self.gate = ApprovalGate(approve_fn); self.gate.bot_id = bot_id
+        self.skills = SKILLS
         self.agent = ReActAgent(make_backend(), memory=self.memory,
                                 name=self.name, config=AgentConfig(max_steps=6))
     def build_task(self, text: str) -> str:
         return (self.persona + "\n硬约束：涉及用户的个人信息、偏好、历史约定、此前提到过的任何事实，"
                 "必须先调用 memory_search 查询。查询为空时明确回答「我这边没有相关记录」，严禁凭推测作答。"
-                "\n额外工具：remind(text, minutes) 设提醒；web_search(query) 真网页搜索。"
-                f"\n用户说：{text}")
+                "\n额外工具：remind(text, minutes) 设提醒；web_search(query) 真网页搜索；"
+                "browse(url) 打开网页读正文；mcp_call(server, tool, arguments) 调 MCP 工具（须审批）。"
+                + ("\n可用技能（任务匹配时按其提示词做）：\n" + "\n".join(
+                    f"- {sk['name']}：{sk['description']} {sk['prompt']}" for sk in self.skills)
+                   if self.skills else "")
+                + f"\n用户说：{text}")
     def chat(self, text: str) -> str:
         global _active_gate, _active_bot; _active_gate = self.gate; _active_bot = self.bot_id
         append_history(self.bot_id, "user", text)
-        traj = self.agent.run(self.build_task(text))
+        set_status(self.bot_id, "thinking")
+        try: traj = self.agent.run(self.build_task(text))
+        finally: set_status(self.bot_id, "idle")
         reply = getattr(traj, "final_answer", None) or str(traj)
         append_history(self.bot_id, "bot", reply)
         return reply
@@ -192,6 +251,14 @@ def _gated_run_tool(tool, **args):
     if tool in ("web_search", "search"):  # search 接真网页搜索，不再是占位
         try: return web_search(args.get("query", ""))
         except Exception as e: return f"[搜索失败] {e}"
+    if tool == "browse":
+        try: return browse(args.get("url", ""))
+        except Exception as e: return f"[打开网页失败] {e}"
+    if tool == "mcp_call":
+        try:
+            from mcp_client import mcp_call
+            return mcp_call(args.get("server", ""), args.get("tool", ""), args.get("arguments"))
+        except Exception as e: return f"[MCP 调用失败] {e}"
     if tool == "composio_execute":
         return str(composio_execute(args.get("tool_slug", ""), args.get("arguments")))
     return _orig_run_tool(tool, **args)
