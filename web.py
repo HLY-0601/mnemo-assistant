@@ -23,70 +23,71 @@ HTML = """<!doctype html><html lang=zh><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Mnemo 助理</title>
 <style>
-:root{--bg:#0b1326;--on:#dae2fd;--var:#c4c7c8;--glass:rgba(255,255,255,.1);
---glass2:rgba(255,255,255,.2);--edge:rgba(255,255,255,.2)}
+:root{--bg:#fff;--side:#f7f7f5;--ink:#1a1a1a;--muted:#6b6b6b;--faint:#9a9a9a;
+--line:#e6e6e3;--hover:#efefed;--on:#ececea;--primary:#5e6ad2;--primary-h:#4f5ac4;
+--danger:#d64545;--ok:#2f9e6e;--warn:#d9930d}
 *{box-sizing:border-box}
-body{font-family:Inter,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
-display:flex;margin:0;height:100dvh;color:#fff;gap:16px;padding:24px;
-background:radial-gradient(60% 80% at 15% 10%,#DB2777 0,transparent 60%),
-radial-gradient(70% 90% at 85% 15%,#7E22CE 0,transparent 60%),
-linear-gradient(135deg,#1E3A8A,#0b1326 70%)}
-.glass{background:var(--glass);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
-border:1px solid var(--edge);border-radius:1rem;box-shadow:0 8px 32px rgba(0,0,0,.1)}
-#side{width:260px;padding:20px 12px;display:flex;flex-direction:column;gap:4px;flex:none}
-#side h3{margin:2px 12px 4px;font-size:17px;font-weight:600}
-#side .sub{margin:0 12px 16px;font-size:12px;color:var(--on)}
-.bot{padding:12px;border-radius:.75rem;cursor:pointer;display:flex;gap:12px;align-items:center;
-min-height:56px;transition:background .15s}
-.bot:hover{background:var(--glass)}.bot.on{background:var(--glass2)}
+body{font-family:Inter,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+display:flex;margin:0;height:100dvh;color:var(--ink);background:var(--bg);
+font-size:14px;-webkit-font-smoothing:antialiased}
+#side{width:240px;flex:none;background:var(--side);border-right:1px solid var(--line);
+padding:20px 12px;display:flex;flex-direction:column}
+#side h3{margin:0 10px;font-size:14px;font-weight:600;letter-spacing:.01em}
+#side .sub{margin:4px 10px 20px;font-size:12px;color:var(--faint)}
+.bot{padding:9px 10px;border-radius:8px;cursor:pointer;display:flex;gap:10px;
+align-items:center;min-height:48px;transition:background .12s}
+.bot:hover{background:var(--hover)}.bot.on{background:var(--on)}
 .bot:focus-visible,#send:focus-visible,#in:focus-visible,button:focus-visible{
-outline:2px solid #fff;outline-offset:2px}
-.ava{width:44px;height:44px;border-radius:50%;color:#fff;display:flex;align-items:center;
-justify-content:center;font-weight:700;font-size:18px;flex:none}
-.st{width:9px;height:9px;border-radius:50%;background:#8e9192;display:inline-block;margin-left:6px}
-.st.thinking{background:#ffd166}.st.waiting{background:#ffb4ab;animation:blink 1s infinite}
+outline:2px solid var(--primary);outline-offset:2px}
+.ava{width:32px;height:32px;border-radius:8px;color:#fff;display:flex;align-items:center;
+justify-content:center;font-weight:600;font-size:14px;flex:none}
+.st{width:7px;height:7px;border-radius:50%;background:#c9c9c6;display:inline-block;margin-left:7px;vertical-align:2px}
+.st.thinking{background:var(--warn)}.st.waiting{background:var(--danger);animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.3}}
-.bot b{font-size:15px}.bot small{color:var(--on);font-size:12px}
-#main{flex:1;display:flex;flex-direction:column;min-width:0}
-#head{padding:16px 24px;font-weight:600;font-size:16px;display:flex;gap:10px;align-items:center;
-border-bottom:1px solid var(--edge)}
-#head .dot{width:9px;height:9px;border-radius:50%;background:#7ee2a8}
-#log{flex:1;overflow:auto;padding:24px;display:flex;flex-direction:column;gap:12px}
-.row{display:flex;gap:10px;align-items:flex-end;max-width:78%}
-.row.me{align-self:flex-end;flex-direction:row-reverse}
-.bub{padding:12px 16px;border-radius:1rem;line-height:1.6;font-size:15px;font-weight:500;
-white-space:pre-wrap;word-break:break-word;background:var(--glass);
-backdrop-filter:blur(20px);border:1px solid var(--edge);border-bottom-left-radius:6px}
-.row.me .bub{background:#fff;color:#2f3131;border-bottom-left-radius:1rem;border-bottom-right-radius:6px}
-.mini{width:32px;height:32px;border-radius:50%;color:#fff;display:flex;align-items:center;
-justify-content:center;font-size:14px;font-weight:700;flex:none}
-#bar{display:flex;gap:12px;padding:16px 24px;border-top:1px solid var(--edge)}
-#in{flex:1;height:48px;padding:0 20px;border:1px solid var(--edge);border-radius:1.5rem;
-background:var(--glass);color:#fff;font-size:16px;outline:none}
-#in::placeholder{color:var(--on)}
-#send{height:48px;padding:0 24px;border:none;border-radius:1.5rem;background:#fff;color:#2f3131;
-font-size:14px;font-weight:600;cursor:pointer;min-width:88px}
-#send:hover{background:#c6c6c7}
-#modal{position:fixed;inset:0;background:rgba(6,14,32,.5);display:none;align-items:center;
-justify-content:center;z-index:9;backdrop-filter:blur(8px)}
-#card{background:var(--glass2);backdrop-filter:blur(40px);border:1px solid var(--edge);
-padding:24px;border-radius:1.5rem;width:min(480px,92vw);box-shadow:0 8px 32px rgba(0,0,0,.25)}
-#card h3{margin:0 0 6px}#card .warn{color:#ffd8e7;font-size:13px;margin:0 0 12px;line-height:1.5}
-#mtext{background:rgba(0,0,0,.25);border:1px solid var(--edge);border-radius:.75rem;padding:12px;
-white-space:pre-wrap;word-break:break-all;font-size:13px;max-height:220px;overflow:auto;color:#fff}
-#card .btns{display:flex;gap:12px;margin-top:16px}
-#card button{flex:1;height:48px;border:none;border-radius:1.5rem;font-size:15px;font-weight:600;cursor:pointer}
-#ok{background:#fff;color:#2f3131}#no{background:rgba(255,255,255,.08);color:#fff;border:1px solid var(--edge)}
-#toast{position:fixed;top:24px;right:24px;background:var(--glass2);backdrop-filter:blur(40px);
-border:1px solid var(--edge);color:#fff;padding:14px 18px;border-radius:1rem;display:none;
-max-width:330px;z-index:10;font-size:14px}
-@media(max-width:640px){body{padding:12px;gap:10px}#side{width:80px;padding:16px 8px}
-#side h3,#side .sub,.bot div:last-child{display:none}.bot{justify-content:center}
-.row{max-width:94%}#log{padding:16px}#bar{padding:12px}}
+.bot b{font-size:14px;font-weight:500}.bot small{color:var(--muted);font-size:12px}
+#main{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
+#head{padding:14px 28px;font-weight:600;font-size:15px;display:flex;gap:9px;align-items:center;
+border-bottom:1px solid var(--line)}
+#head .dot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+#log{flex:1;overflow:auto;padding:32px 28px;display:flex;flex-direction:column;gap:20px}
+.row{display:flex;gap:12px;align-items:flex-start;max-width:720px;width:100%;margin:0 auto}
+.row.me{flex-direction:row-reverse}
+.bub{padding:2px 0;line-height:1.7;font-size:15px;white-space:pre-wrap;word-break:break-word}
+.row.me .bub{background:var(--side);border:1px solid var(--line);
+padding:9px 14px;border-radius:12px;max-width:78%}
+.mini{width:28px;height:28px;border-radius:8px;color:#fff;display:flex;align-items:center;
+justify-content:center;font-size:13px;font-weight:600;flex:none;margin-top:1px}
+#bar{display:flex;gap:10px;padding:16px 28px 24px;max-width:776px;width:100%;margin:0 auto}
+#in{flex:1;height:44px;padding:0 16px;border:1px solid var(--line);border-radius:10px;
+background:#fff;color:var(--ink);font-size:15px;outline:none;transition:border-color .12s}
+#in:focus{border-color:var(--primary)}
+#in::placeholder{color:var(--faint)}
+#send{height:44px;padding:0 20px;border:none;border-radius:10px;background:var(--primary);
+color:#fff;font-size:14px;font-weight:500;cursor:pointer;min-width:76px}
+#send:hover{background:var(--primary-h)}
+#modal{position:fixed;inset:0;background:rgba(26,26,26,.4);display:none;align-items:center;
+justify-content:center;z-index:9}
+#card{background:#fff;border:1px solid var(--line);padding:24px;border-radius:14px;
+width:min(460px,92vw);box-shadow:0 16px 48px rgba(0,0,0,.14)}
+#card h3{margin:0 0 6px;font-size:16px}
+#card .warn{color:var(--muted);font-size:13px;margin:0 0 14px;line-height:1.6}
+#mtext{background:var(--side);border:1px solid var(--line);border-radius:8px;padding:12px;
+white-space:pre-wrap;word-break:break-all;font-size:13px;max-height:220px;overflow:auto;
+font-family:ui-monospace,Menlo,Consolas,monospace}
+#card .btns{display:flex;gap:10px;margin-top:18px}
+#card button{flex:1;height:42px;border-radius:10px;font-size:14px;font-weight:500;cursor:pointer}
+#ok{background:var(--primary);color:#fff;border:none}#ok:hover{background:var(--primary-h)}
+#no{background:#fff;color:var(--ink);border:1px solid var(--line)}#no:hover{background:var(--hover)}
+#toast{position:fixed;top:20px;right:20px;background:#fff;border:1px solid var(--line);
+color:var(--ink);padding:12px 16px;border-radius:10px;display:none;max-width:330px;z-index:10;
+font-size:14px;box-shadow:0 8px 28px rgba(0,0,0,.1)}
+@media(max-width:640px){#side{width:68px;padding:16px 8px}
+#side h3,#side .sub,.bot div:last-child{display:none}.bot{justify-content:center;padding:9px 4px}
+#log{padding:20px 16px}#bar{padding:12px 16px 18px}#head{padding:14px 16px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
-<div id=side class=glass><h3>我的 Bots</h3><p class=sub>mnemo 内核 · 本地记忆</p><div id=list></div></div>
-<div id=main class=glass><div id=head><span class=dot></span><span id=hname>小满</span></div>
+<div id=side><h3>Mnemo 助理</h3><p class=sub>mnemo 内核 · 本地记忆</p><div id=list></div></div>
+<div id=main><div id=head><span class=dot></span><span id=hname>小满</span></div>
 <div id=log></div>
 <div id=bar><input id=in placeholder="说点什么…（Enter 发送）">
 <button id=send onclick=send()>发送</button></div></div>
