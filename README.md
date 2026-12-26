@@ -1,6 +1,6 @@
 # Mnemo 个人助理
 
-结论：OpenMausBot 的壳能装自己的内核。代价是放弃 Composio 连接和云电脑面板，收益是没有双写记忆、没有沙箱冲突——记忆、审批、工具执行都在自己进程里。
+结论：OpenMausBot 的壳能装自己的内核。代价是放弃云电脑面板，Composio 连接可选接入，收益是没有双写记忆、没有沙箱冲突——记忆、审批、工具执行都在自己进程里。
 
 内核是 mnemo-sonnet-agent（vendored from main @ c89ffc2，本地 clone 的实际版本），外壳借 OpenMausBot 的多 bot 名册与审批形态。
 
