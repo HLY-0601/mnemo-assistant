@@ -33,8 +33,8 @@ assert due_reminders() == [], "已弹出的不应重复"
 print("4 提醒存取 OK")
 # 5 技能加载：3 个示例技能，任务前缀注入清单
 from assistant import load_skills, parse_html, browse
-skills = load_skills(); assert len(skills) == 3, skills
-assert {sk["name"] for sk in skills} == {"写作润色", "代码审查", "日常规划"}
+skills = load_skills(); assert len(skills) == 4, skills
+assert {sk["name"] for sk in skills} == {"写作润色", "代码审查", "日常规划", "前端设计"}
 assert "可用技能" in xm.build_task("帮我改稿") and "写作润色" in xm.build_task("x")
 print("5 技能加载 OK")
 
