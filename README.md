@@ -8,7 +8,7 @@
 
 三个 bot 像联系人一样排在侧边栏：小满管日常、编辑管写作、工程师管代码。每人有人格、独立记忆，互不串话。写文件、跑代码、调外部工具前弹窗审批，你点头才执行。
 
-内核是 [mnemo-sonnet-agent](https://github.com/HLY-0601/mnemo-sonnet-agent)（ReAct 循环 + 四层记忆），外壳借 OpenMausBot 的多 bot 名册与审批形态。记忆、审批、工具执行都在自己进程里，没有双写记忆，没有沙箱冲突。代价是放弃云电脑面板；Composio 连接可选接入。
+内核是 [mnemo-sonnet-agent](https://github.com/HLY-0601/mnemo-sonnet-agent)（ReAct 循环 + 四层记忆），外壳借 OpenMausBot 的多 bot 名册与审批形态、Alma 的状态/skills/MCP/内置浏览器形态。记忆、审批、工具执行都在自己进程里，没有双写记忆，没有沙箱冲突。代价是放弃云电脑面板；Composio 连接可选接入。
 
 ## 运行
 
@@ -16,7 +16,7 @@
 pip install -r requirements.txt   # numpy + requests，内核已 vendor 在 sea/
 python assistant.py xiaoman       # 命令行，或 bianji / gongcheng
 python web.py                     # 网页，打开 http://127.0.0.1:8765
-python tests.py                   # 4 项离线测试
+python tests.py                   # 7 项离线测试
 ```
 
 > 截图：暂缺。跑起 `python web.py` 后截一张侧边栏 + 审批弹窗的图，
@@ -39,6 +39,10 @@ python tests.py                   # 4 项离线测试
 - **真网页搜索**：DuckDuckGo lite，零 key 零依赖
 - **历史持久化**：每 bot 对话存本地，重启回显不丢
 - **Composio**：设 `COMPOSIO_API_KEY` 后可调外部应用工具，执行走审批
+- **Bot 状态**（Alma 式）：侧边栏状态点，空闲 / 思考中 / 等审批，哪个 agent 需要你一眼可见
+- **Skills**（Alma 式）：`skills/*.md` 每技能一文件，自带写作润色 / 代码审查 / 日常规划，任务自动注入
+- **MCP 客户端**（Alma 式）：标准库 stdio JSON-RPC 连 MCP server，配置见 `mcp.example.json`，调用走审批
+- **内置浏览器**（Alma 式）：`browse(url)` 抓网页正文，限 http/https、超时与大小上限
 
 ## 防护边界（如实说明）
 
@@ -57,6 +61,7 @@ clone 下来装好依赖直接跑，不依赖作者本地仓库。
 - [四层记忆](docs/memory.md) — 隔离、先查再答、冲突消解现状
 - [审批门](docs/approval.md) — 哪些工具要批、工具级边界
 - [Composio](docs/composio.md) — 可选连接、项目 key 坑
+- [Alma 融合](docs/alma-fusion.md) — 借了什么、没借什么
 - [FAQ](docs/faq.md)
 
 ## 文件
