@@ -1,1 +1,8 @@
-X19weWNhY2hlX18vCioucHljCi5lbnYKY29uZmlnLmpzb24KZGF0YS8KbWVtb3J5Lwpsb2dzLwoqLmxvZwo=
+__pycache__/
+*.pyc
+.env
+config.json
+data/
+memory/
+logs/
+*.log
