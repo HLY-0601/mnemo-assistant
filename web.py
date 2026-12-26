@@ -4,7 +4,7 @@
 """
 import json, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from assistant import Assistant, BOTS, due_reminders, load_history
+from assistant import Assistant, BOTS, due_reminders, load_history, get_status
 
 bots, pending, _seq = {}, {}, [0]
 
@@ -35,7 +35,7 @@ box-shadow:inset 0 0 0 1px #414d70}
 .ava{width:40px;height:40px;border-radius:50%;color:#fff;display:flex;align-items:center;
 justify-content:center;font-weight:700;font-size:17px;flex:none;
 box-shadow:0 2px 8px rgba(0,0,0,.35)}
-.bot b{font-size:14px}.bot small{color:#9aa3ba;font-size:12px}
+.st{width:9px;height:9px;border-radius:50%;background:#5a6378;display:inline-block;margin-left:6px;vertical-align:middle}.st.thinking{background:#e8b13a}.st.waiting{background:#e84a3a;animation:blink 1s infinite}@keyframes blink{50%{opacity:.3}}.bot b{font-size:14px}.bot small{color:#9aa3ba;font-size:12px}
 #main{flex:1;display:flex;flex-direction:column;min-width:0}
 #head{padding:14px 20px;background:#fff;border-bottom:1px solid #e3e6ee;
 font-weight:600;font-size:15px;display:flex;gap:10px;align-items:center}
@@ -93,7 +93,7 @@ log.innerHTML=h.map(m=>bubble(m.role,m.text)).join('');log.scrollTop=1e9}
 fetch('/bots').then(r=>r.json()).then(bs=>{BOTS=bs;
 list.innerHTML=Object.entries(bs).map(([k,v])=>
 `<div class="bot ${k==cur?'on':''}" data-k="${k}"><div class=ava style="background:${v.color}">${esc(v.name[0])}</div>
-<div><b>${esc(v.name)}</b><br><small>${esc(v.role)}</small></div></div>`).join('');
+<div><b>${esc(v.name)}</b><span class=st id="st-${k}"></span><br><small>${esc(v.role)}</small> <small id="stl-${k}"></small></div></div>`).join('');
 document.querySelectorAll('.bot').forEach(e=>e.onclick=()=>{cur=e.dataset.k;
 hname.textContent=BOTS[cur].name;
 document.querySelectorAll('.bot').forEach(x=>x.classList.toggle('on',x==e));showHist()});showHist()});
@@ -102,6 +102,10 @@ log.innerHTML+=bubble('user',t);log.scrollTop=1e9;
 let r=await fetch('/chat',{method:'POST',body:JSON.stringify({bot:cur,text:t})}).then(r=>r.json());
 log.innerHTML+=bubble('bot',r.reply);log.scrollTop=1e9}
 in.onkeydown=e=>{if(e.key=='Enter')send()};
+const STL={idle:'',thinking:'思考中',waiting:'等审批'};
+setInterval(async()=>{let s=await fetch('/status').then(r=>r.json());
+for(let k in s){let d=document.getElementById('st-'+k),l=document.getElementById('stl-'+k);
+if(d)d.className='st '+s[k];if(l)l.textContent=STL[s[k]]||''}},1000);
 setInterval(async()=>{let p=await fetch('/pending').then(r=>r.json());
 if(p.length&&pid===null){pid=p[0].id;
 mtext.textContent=p[0].tool+'
@@ -124,6 +128,7 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/":
             self.send_response(200); self.end_headers(); self.wfile.write(HTML.encode())
         elif u.path == "/bots": self._json(BOTS)
+        elif u.path == "/status": self._json(get_status())
         elif u.path == "/history": self._json(load_history(q.get("bot", ["xiaoman"])[0]))
         elif u.path == "/pending":
             self._json([{"id": k, "tool": v["tool"], "args": v["args"]} for k, v in pending.items()])
