@@ -1,4 +1,4 @@
-"""8 项断言：审批拒绝不执行 / 记忆隔离 / 先查再答前缀 / 提醒存取 / OpenAI 接口。
+"""9 项断言：审批拒绝不执行 / 记忆隔离 / 先查再答前缀 / 提醒存取 / OpenAI 接口。
 离线跑：USE_SHIRONE=0 且无 SEA_API_KEY 时走 Mock，不花钱。python tests.py
 """
 import os, sys, tempfile, time
@@ -108,4 +108,30 @@ st, _, body = call("/v1/chat/completions", {"model": "nope", "messages": msgs})
 assert st == 404 and _j.loads(body)["error"]["code"] == "model_not_found", body
 srv.shutdown()
 print("8 OpenAI 接口 OK")
-print("全部 8 项通过")
+
+# 9 流式心跳 + 审批提示 + 超时可读文本（短超时注入，不真等 120 秒）
+assert webmod.with_approval_timeout_note("答", True) == "答\n\n审批超时，操作已取消。"
+assert webmod.with_approval_timeout_note("答", False) == "答"
+class _ApprovalBot:
+    def chat(self, text):
+        ok = webmod.approve_fn("file_write", {"path": "x.txt"})
+        return "已执行" if ok else "工具未执行"
+webmod.bots["gongcheng"] = _ApprovalBot()
+webmod.APPROVAL_TIMEOUT, webmod.HEARTBEAT_INTERVAL = 0.35, 0.1
+srv = ThreadingHTTPServer(("127.0.0.1", 0), webmod.H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+base = f"http://127.0.0.1:{srv.server_address[1]}"
+st, ct, body = call("/v1/chat/completions",
+                    {"model": "gongcheng", "messages": msgs, "stream": True})
+srv.shutdown()
+webmod.APPROVAL_TIMEOUT, webmod.HEARTBEAT_INTERVAL = 120, 5
+assert st == 200 and "text/event-stream" in ct, body
+assert ": ping" in body, body                      # 心跳注释行
+assert "此操作需要审批，请到 mnemo 网页确认" in body, body  # 审批 delta 提示
+assert "审批超时，操作已取消" in body, body          # 超时可读文本
+assert body.rstrip().endswith("data: [DONE]"), body
+chunks = [_j.loads(l[6:]) for l in body.splitlines()
+          if l.startswith("data: ") and l != "data: [DONE]"]
+assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
+print("9 流式心跳/审批提示/超时文本 OK")
+print("全部 9 项通过")
