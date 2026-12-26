@@ -275,3 +275,49 @@ def composio_execute(tool_slug, arguments=None):
         headers={"Content-Type": "application/json", "x-api-key": key})
     with _u.urlopen(req, timeout=60) as r:
         return _json.load(r)
+
+# ---- Harness 钩子：执行前拦密钥/受保护路径，执行后记日志 ----
+import re as _re, time as _time
+_SECRET_PAT = _re.compile(r"(sk-[A-Za-z0-9]{16,}|Bearer\s+[A-Za-z0-9._-]{16,}|password\s*=\s*\S+)", _re.I)
+_PROTECTED = (".env", ".ssh", "id_rsa", "credentials")
+TOOL_LOG = []
+def hook_check(tool, args):
+    s = str(args)
+    if tool in ("file_write", "python_exec") and _SECRET_PAT.search(s):
+        return "钩子拦截：参数含密钥样式，拒绝执行。"
+    if tool == "file_write" and any(p in str(args.get("path", "")) for p in _PROTECTED):
+        return "钩子拦截：受保护路径，拒绝写入。"
+    return None
+
+_orig_gated = _gated_run_tool
+def _hooked_run_tool(tool, **args):
+    blocked = hook_check(tool, args)
+    if blocked:
+        TOOL_LOG.append({"tool": tool, "blocked": True, "ts": _time.time()})
+        return blocked
+    out = _orig_gated(tool, **args)
+    TOOL_LOG.append({"tool": tool, "blocked": False, "ts": _time.time()})
+    return out
+_react.run_tool = _hooked_run_tool
+
+# ---- 记忆退休：dreaming 离线整理 ----
+def dream(bot_id="xiaoman"):
+    """合并重复、旧条目标 retired。返回统计。"""
+    import json as _json
+    root = os.path.join(data_dir(), f"memory-{bot_id}")
+    path = os.path.join(root, "items.json")
+    if not os.path.exists(path):
+        return {"bot": bot_id, "total": 0, "retired": 0}
+    items = _json.load(open(path, encoding="utf-8"))
+    if isinstance(items, dict):
+        items = items.get("items", [])
+    seen, retired = {}, 0
+    for it in items:
+        text = (it.get("text") or it.get("content") or "").strip()
+        key = text[:40]
+        if key in seen and text:
+            it["status"] = "retired"; retired += 1
+        else:
+            seen[key] = it; it.setdefault("status", "current")
+    _json.dump(items, open(path, "w", encoding="utf-8"), ensure_ascii=False)
+    return {"bot": bot_id, "total": len(items), "retired": retired}
