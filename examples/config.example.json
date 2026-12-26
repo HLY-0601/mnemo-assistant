@@ -1,0 +1,16 @@
+{
+  "_comment": "配置示例：本 demo 实际读环境变量，此文件只作对照，不要填真 key 进仓库",
+  "model": {
+    "USE_SHIRONE": "0",
+    "SEA_API_KEY": "sk-你的key（只放环境变量，不要提交）",
+    "SEA_MODEL": "deepseek-chat",
+    "SEA_API_BASE": "https://api.deepseek.com/v1"
+  },
+  "composio": {
+    "COMPOSIO_API_KEY": "ak_你的项目key（只放环境变量）"
+  },
+  "data": {
+    "MNEMO_DATA_DIR": "data"
+  },
+  "bots": ["xiaoman", "bianji", "gongcheng"]
+}
