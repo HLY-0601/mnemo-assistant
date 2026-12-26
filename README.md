@@ -1,5 +1,9 @@
 # Mnemo 个人助理
 
+[![CI](https://github.com/HLY-0601/mnemo-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/HLY-0601/mnemo-assistant/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![License](https://img.shields.io/badge/license-MITNC--1.0-green)
+
 自己的 agent 内核，装进 OpenMausBot 的产品形态。
 
 三个 bot 像联系人一样排在侧边栏：小满管日常、编辑管写作、工程师管代码。每人有人格、独立记忆，互不串话。写文件、跑代码、调外部工具前弹窗审批，你点头才执行。
@@ -9,10 +13,14 @@
 ## 运行
 
 ```bash
-python assistant.py xiaoman   # 命令行，或 bianji / gongcheng
-python web.py                 # 网页，打开 http://127.0.0.1:8765
-python tests.py               # 4 项离线测试
+pip install -r requirements.txt   # numpy + requests，内核已 vendor 在 sea/
+python assistant.py xiaoman       # 命令行，或 bianji / gongcheng
+python web.py                     # 网页，打开 http://127.0.0.1:8765
+python tests.py                   # 4 项离线测试
 ```
+
+> 截图：暂缺。跑起 `python web.py` 后截一张侧边栏 + 审批弹窗的图，
+> 放 `docs/screenshot.png` 再链到这里——不放假图。
 
 ## 接模型（三档）
 
@@ -39,6 +47,19 @@ python tests.py               # 4 项离线测试
 - 模型经第三方中转站调用时，中转商可见明文。敏感数据请直连模型厂商。
 - 敏感应用（邮箱 / 日历）连 Composio 前先确认范围。
 
+## 架构与文档
+
+外壳（bot 名册 / 审批 / 网页）+ vendored mnemo 内核 `sea/`
+（agent / memory / model，来源与版本见 [sea/VENDOR.md](sea/VENDOR.md)），
+clone 下来装好依赖直接跑，不依赖作者本地仓库。
+
+- [架构](docs/architecture.md) — 分层图、一次对话的路径、为什么这样分
+- [四层记忆](docs/memory.md) — 隔离、先查再答、冲突消解现状
+- [审批门](docs/approval.md) — 哪些工具要批、工具级边界
+- [Composio](docs/composio.md) — 可选连接、项目 key 坑
+- [FAQ](docs/faq.md)
+
 ## 文件
 
-`assistant.py` 内核与 bot 名册、审批门；`web.py` 网页外壳；`tests.py` 测试。
+`assistant.py` bot 名册与审批门；`web.py` 网页外壳；`sea/` vendored 内核；
+`examples/` 示例对话与配置；`tests.py` 测试；`docs/` 文档。
