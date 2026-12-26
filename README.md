@@ -71,4 +71,4 @@ clone 下来装好依赖直接跑，不依赖作者本地仓库。
 
 ## 设计
 
-界面按 [DESIGN.md](DESIGN.md) 令牌实现：Google Atmospheric Glass 毛玻璃规范（渐变背景、blur 玻璃层、8px 网格、大圆角），含无障碍与响应式。
+界面按 [DESIGN.md](DESIGN.md) 令牌实现：干净浅色极简（白底、浅灰侧边栏、细边框、单一主色、大留白），含无障碍与响应式。
