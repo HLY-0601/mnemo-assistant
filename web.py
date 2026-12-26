@@ -9,12 +9,33 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from assistant import Assistant, BOTS, due_reminders, load_history, get_status
 
 bots, pending, _seq = {}, {}, [0]
+APPROVAL_TIMEOUT = 120   # 秒；测试可注入短超时
+HEARTBEAT_INTERVAL = 5   # 秒；流式 SSE 注释行心跳，防中间层掐长连接
+APPROVAL_NOTICE = "此操作需要审批，请到 mnemo 网页确认"
+APPROVAL_TIMEOUT_NOTE = "审批超时，操作已取消"
+approval_timeouts = []   # 每次审批超时记一条，网关据此给最终回复拼可读文本
 
-def approve_fn(tool, args):
-    """危险工具执行前挂起，等页面弹窗点批准/拒绝（120 秒超时自动拒绝）。"""
+def approve_fn(tool, args, timeout=None):
+    """危险工具执行前挂起，等页面弹窗点批准/拒绝（默认 120 秒超时自动拒绝）。"""
     _seq[0] += 1; pid = _seq[0]
     ev = threading.Event(); pending[pid] = {"tool": tool, "args": args, "ev": ev, "ok": False}
-    ev.wait(120); ok = pending.pop(pid)["ok"]; return ok
+    decided = ev.wait(APPROVAL_TIMEOUT if timeout is None else timeout)
+    ok = pending.pop(pid)["ok"]
+    if not decided:
+        approval_timeouts.append({"tool": tool, "ts": time.time()})
+        return False
+    return ok
+
+def with_approval_timeout_note(reply, timed_out):
+    """审批超时后给最终回复拼可读文本，避免前端只看到连接结束。"""
+    if timed_out and APPROVAL_TIMEOUT_NOTE not in reply:
+        return (reply.rstrip() + "\n\n" + APPROVAL_TIMEOUT_NOTE + "。").lstrip()
+    return reply
+
+def chat_with_timeout_note(bot_id, text):
+    before = len(approval_timeouts)
+    reply = get_bot(bot_id).chat(text)
+    return with_approval_timeout_note(reply, len(approval_timeouts) > before)
 
 def get_bot(bid):
     if bid not in bots:
@@ -47,17 +68,18 @@ def openai_completion(bot_id, reply):
                          "message": {"role": "assistant", "content": reply}}],
             "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}}
 
+def sse_chunk(cid, created, bot_id, delta, finish=None):
+    return {"id": cid, "object": "chat.completion.chunk", "created": created,
+            "model": bot_id,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+
 def openai_chunks(bot_id, reply):
     """流式 chunk 序列（Sable 固定 stream:true 并按 SSE 解析）。"""
     cid, created = "chatcmpl-" + uuid.uuid4().hex, int(time.time())
-    def chunk(delta, finish=None):
-        return {"id": cid, "object": "chat.completion.chunk", "created": created,
-                "model": bot_id,
-                "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
-    yield chunk({"role": "assistant", "content": ""})
+    yield sse_chunk(cid, created, bot_id, {"role": "assistant", "content": ""})
     if reply:
-        yield chunk({"content": reply})
-    yield chunk({}, finish="stop")
+        yield sse_chunk(cid, created, bot_id, {"content": reply})
+    yield sse_chunk(cid, created, bot_id, {}, finish="stop")
 
 HTML = """<!doctype html><html lang=zh><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
@@ -205,7 +227,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
         d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if path == "/chat": self._json({"reply": get_bot(d["bot"]).chat(d["text"])})
+        if path == "/chat": self._json({"reply": chat_with_timeout_note(d["bot"], d["text"])})
         elif path == "/v1/chat/completions": self._completions(d)
         elif path == "/approve":
             p = pending.get(d["id"])
@@ -220,16 +242,41 @@ class H(BaseHTTPRequestHandler):
         text = last_user_text(d.get("messages")).strip()
         if not text:
             return self._error(400, "messages 里没有 user 文本", "empty_messages")
-        reply = get_bot(bot_id).chat(text)
         if not d.get("stream"):
-            return self._json(openai_completion(bot_id, reply))
-        # Sable 固定 stream:true：回复整段算完后按 SSE 一次下发。
+            return self._json(openai_completion(bot_id, chat_with_timeout_note(bot_id, text)))
+        # Sable 固定 stream:true。Assistant.chat 在线程跑，主线程发心跳保连接：
+        # ReAct 多步或等审批可能几十秒，中间层见不到字节会判定空闲掐连接。
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache"); self._cors(); self.end_headers()
-        for c in openai_chunks(bot_id, reply):
+        cid, created = "chatcmpl-" + uuid.uuid4().hex, int(time.time())
+        def send_chunk(delta, finish=None):
+            c = sse_chunk(cid, created, bot_id, delta, finish)
             self.wfile.write(f"data: {json.dumps(c, ensure_ascii=False)}\n\n".encode())
-        self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+        send_chunk({"role": "assistant", "content": ""})
+        before_timeouts = len(approval_timeouts)
+        known_pending = set(pending)
+        result = {}
+        def run():
+            try: result["reply"] = get_bot(bot_id).chat(text)
+            except Exception as e: result["reply"] = f"[出错] {e}"
+        worker = threading.Thread(target=run, daemon=True); worker.start()
+        notified, last_ping = set(), time.monotonic()
+        while worker.is_alive():
+            worker.join(0.1)
+            for pid in set(pending) - known_pending - notified:
+                notified.add(pid)
+                send_chunk({"content": f"\n{APPROVAL_NOTICE}。\n"})
+            if time.monotonic() - last_ping >= HEARTBEAT_INTERVAL:
+                self.wfile.write(b": ping\n\n"); self.wfile.flush()
+                last_ping = time.monotonic()
+        reply = with_approval_timeout_note(
+            result.get("reply", ""), len(approval_timeouts) > before_timeouts)
+        if reply:
+            send_chunk({"content": reply})
+        send_chunk({}, finish="stop")
+        self.wfile.write(b"data: [DONE]\n\n"); self.wfile.flush()
     def log_message(self, *a): pass
 
 if __name__ == "__main__":
