@@ -1,1 +1,125 @@
-IiIi5Liq5Lq65Yqp55CGIERlbW/vvJptbmVtby1zb25uZXQtYWdlbnQg5YaF5qC4ICsgT3Blbk1hdXNCb3Qg5byP5aSW5aOz44CCCgrono3lkIjngrnvvIhPcGVuTWF1c0JvdCDnmoTkuqflk4HlvaLmgIHvvInvvJoKLSDkvqfovrnmoI/lpJrkuKogYm9077yM5q+P5LiqIGJvdCDmnInoh6rlt7HnmoTkurrmoLzjgIHmqKHlnovjgIHorrDlv4bnqbrpl7TvvIzlg4/ogZTns7vkurrkuIDmoLfogYrlpKkKLSDljbHpmanliqjkvZzlhYjlrqHmibnvvIhhcHByb3ZlIHdoYXQgbWF0dGVyc++8iQotIOacrOWcsOS8mOWFiO+8muiusOW/huWSjOaVsOaNrumDveWcqOacrOacuuebruW9lQoK5YaF5qC477yIbW5lbW/vvInvvJoKLSBzZWEuYWdlbnQucmVhY3QuUmVBY3RBZ2VudCDotJ/otKPmgJ3ogIMt6KGM5YqoLeinguWvn+W+queOrwotIHNlYS5tZW1vcnkuTWVtb3J5RW5naW5lIOWbm+WxguiusOW/hu+8jOavj+S4qiBib3Qg5LiA5Liq54us56uLIHJvb3QKLSBzZWEubW9kZWwuYXBpLkFQSUJhY2tlbmQg6LWwIE9wZW5BSSDlhbzlrrnmjqXlj6PvvJvmsqEga2V5IOaXtueUqCBNb2NrQmFja2VuZCDnprvnur/mvJTnpLoKIiIiCmZyb20gX19mdXR1cmVfXyBpbXBvcnQgYW5ub3RhdGlvbnMKaW1wb3J0IGpzb24sIG9zLCBzeXMKc3lzLnBhdGguaW5zZXJ0KDAsIG9zLnBhdGguZXhwYW5kdXNlcigifi93b3Jrc3BhY2UvbW5lbW8tc29ubmV0LWFnZW50IikpCgpmcm9tIHNlYS5hZ2VudC5yZWFjdCBpbXBvcnQgUmVBY3RBZ2VudCwgQWdlbnRDb25maWcKZnJvbSBzZWEubWVtb3J5Lm1lbW9yeV9lbmdpbmUgaW1wb3J0IE1lbW9yeUVuZ2luZQoKIyAtLS0tIEJvdCDlkI3lhozvvJrkurrmoLwgKyDmqKHlnosgKyDorrDlv4bnqbrpl7TvvIhPcGVuTWF1c0JvdCDlvI/vvIkgLS0tLQpCT1RTID0gewogICAgInhpYW9tYW4iOiB7Im5hbWUiOiAi5bCP5ruhIiwgInJvbGUiOiAi5pel5bi45Yqp55CG77yM566h5o+Q6YaS44CB6K6w5LqL44CB5p+l6LWE5paZIiwKICAgICAgICAgICAgICAgICJwZXJzb25hIjogIuS9oOaYr+Wwj+a7oe+8jOeUqOaIt+eahOS4quS6uuWKqeeQhuOAguivtOivneeugOa0ge+8jOWFiOe7mee7k+iuuuOAgiJ9LAogICAgImJpYW5qaSI6ICB7Im5hbWUiOiAi57yW6L6RIiwgInJvbGUiOiAi5YaZ5L2c5Yqp55CG77yM566h5aSn57qy44CB5pS556i/44CB5a2Y56i/IiwKICAgICAgICAgICAgICAgICJwZXJzb25hIjogIuS9oOaYr+e8lui+ke+8jOeUqOaIt+eahOWGmeS9nOWKqeeQhuOAguebr+e7k+aehOWSjOmSqeWtkO+8jOaUueeov+WFiOivtOmXrumimOWGjee7meaUueazleOAgiJ9LAogICAgImdvbmdjaGVuZyI6IHsibmFtZSI6ICLlt6XnqIvluIgiLCAicm9sZSI6ICLku6PnoIHliqnnkIbvvIznrqHku5PlupPjgIHmtYvor5XjgIHlj5HluIMiLAogICAgICAgICAgICAgICAgInBlcnNvbmEiOiAi5L2g5piv5bel56iL5biI77yM55So5oi355qE5Luj56CB5Yqp55CG44CC5YWI6aqM6K+B5YaN5rGH5oql77yM5oql56Gu5YiH5pWw5a2X44CCIn0sCn0KCiMgLS0tLSDlrqHmibnpl6jvvJrov5nkupvlt6XlhbfmiafooYzliY3lv4XpobvnlKjmiLfngrnlpLTvvIhPcGVuTWF1c0JvdCBhcHByb3ZlIOacuuWItu+8iSAtLS0tCk5FRURTX0FQUFJPVkFMID0geyJmaWxlX3dyaXRlIiwgInB5dGhvbl9leGVjIiwgImNvbXBvc2lvX2V4ZWN1dGUifQoKY2xhc3MgQXBwcm92YWxHYXRlOgogICAgIiIi5YyF5LiA5bGC5bel5YW35omn6KGM77ya5Y2x6Zmp5bel5YW35YWI6Zeu77yM5om55YeG5omN5pS+6KGM44CCZGVtbyDph4znlKjlm57osIPmqKHmi58gVUkg5by556qX44CCIiIiCiAgICBkZWYgX19pbml0X18oc2VsZiwgYXBwcm92ZV9mbik6CiAgICAgICAgc2VsZi5hcHByb3ZlX2ZuID0gYXBwcm92ZV9mbgogICAgICAgIHNlbGYubG9nID0gW10KICAgIGRlZiBjaGVjayhzZWxmLCB0b29sOiBzdHIsIGFyZ3M6IGRpY3QpIC0+IGJvb2w6CiAgICAgICAgaWYgdG9vbCBub3QgaW4gTkVFRFNfQVBQUk9WQUw6CiAgICAgICAgICAgIHJldHVybiBUcnVlCiAgICAgICAgb2sgPSBzZWxmLmFwcHJvdmVfZm4odG9vbCwgYXJncykKICAgICAgICBzZWxmLmxvZy5hcHBlbmQoeyJ0b29sIjogdG9vbCwgImFwcHJvdmVkIjogb2t9KQogICAgICAgIHJldHVybiBvawoKZGVmIG1ha2VfYmFja2VuZCgpOgogICAgIiIi5pyJIFNFQV9BUElfS0VZIOi1sOecn+aooeWei++8m+ayoeaciei1sCBNb2Nr77yM56a757q/5Lmf6IO95ryU56S65rWB56iL44CCIiIiCiAgICBpZiBvcy5nZXRlbnYoIlVTRV9TSElST05FIiwgIjEiKSA9PSAiMSI6CiAgICAgICAgcmV0dXJuIFNoaXJvbmVCYWNrZW5kKCkKICAgIGlmIG9zLmdldGVudigiU0VBX0FQSV9LRVkiKSBvciBvcy5nZXRlbnYoIk9QRU5BSV9BUElfS0VZIik6CiAgICAgICAgZnJvbSBzZWEubW9kZWwuYXBpIGltcG9ydCBBUElCYWNrZW5kCiAgICAgICAgcmV0dXJuIEFQSUJhY2tlbmQobW9kZWw9b3MuZ2V0ZW52KCJTRUFfTU9ERUwiLCAiZGVlcHNlZWstY2hhdCIpKQogICAgZnJvbSBzZWEubW9kZWwubW9jayBpbXBvcnQgTW9ja0JhY2tlbmQKICAgIHJldHVybiBNb2NrQmFja2VuZCgpCgpjbGFzcyBBc3Npc3RhbnQ6CiAgICBkZWYgX19pbml0X18oc2VsZiwgYm90X2lkPSJ4aWFvbWFuIiwgYXBwcm92ZV9mbj1sYW1iZGEgdCwgYTogVHJ1ZSk6CiAgICAgICAgY2ZnID0gQk9UU1tib3RfaWRdCiAgICAgICAgc2VsZi5ib3RfaWQsIHNlbGYubmFtZSwgc2VsZi5wZXJzb25hID0gYm90X2lkLCBjZmdbIm5hbWUiXSwgY2ZnWyJwZXJzb25hIl0KICAgICAgICAjIOavj+S4qiBib3Qg54us56uL6K6w5b+G55uu5b2V77yM5LqS5LiN5Liy6K+dCiAgICAgICAgc2VsZi5tZW1vcnkgPSBNZW1vcnlFbmdpbmUocm9vdD1mImRhdGEvbWVtb3J5LXtib3RfaWR9IikKICAgICAgICBzZWxmLmdhdGUgPSBBcHByb3ZhbEdhdGUoYXBwcm92ZV9mbikKICAgICAgICBzZWxmLmFnZW50ID0gUmVBY3RBZ2VudChtYWtlX2JhY2tlbmQoKSwgbWVtb3J5PXNlbGYubWVtb3J5LAogICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIG5hbWU9c2VsZi5uYW1lLCBjb25maWc9QWdlbnRDb25maWcobWF4X3N0ZXBzPTYpKQogICAgZGVmIGNoYXQoc2VsZiwgdGV4dDogc3RyKSAtPiBzdHI6CiAgICAgICAgIyDkurrmoLzms6jlhaXku7vliqHliY3nvIDvvJvorrDlv4bnlLEgbW5lbW8g6Ieq5Yqo5Y+s5Zue5rOo5YWlCiAgICAgICAgZ2xvYmFsIF9hY3RpdmVfZ2F0ZTsgX2FjdGl2ZV9nYXRlID0gc2VsZi5nYXRlCiAgICAgICAgdGFzayA9IChzZWxmLnBlcnNvbmEgKyAiXG7noaznuqbmnZ/vvJrmtonlj4rnlKjmiLfnmoTkuKrkurrkv6Hmga/jgIHlgY/lpb3jgIHljoblj7LnuqblrprjgIHmraTliY3mj5DliLDov4fnmoTku7vkvZXkuovlrp7vvIwiCiAgICAgICAgICAgICAgICAi5b+F6aG75YWI6LCD55SoIG1lbW9yeV9zZWFyY2gg5p+l6K+i44CC5p+l6K+i5Li656m65pe25piO56Gu5Zue562U44CM5oiR6L+Z6L655rKh5pyJ55u45YWz6K6w5b2V44CN77yM5Lil56aB5Yet5o6o5rWL5L2c562U44CCIgogICAgICAgICAgICAgICAgZiJcbueUqOaIt+ivtO+8mnt0ZXh0fSIpCiAgICAgICAgdHJhaiA9IHNlbGYuYWdlbnQucnVuKHRhc2spCiAgICAgICAgcmV0dXJuIGdldGF0dHIodHJhaiwgImZpbmFsX2Fuc3dlciIsIE5vbmUpIG9yIHN0cih0cmFqKQogICAgZGVmIHJlbWVtYmVyKHNlbGYsIHRleHQ6IHN0cik6CiAgICAgICAgcmV0dXJuIHNlbGYubWVtb3J5LnJlbWVtYmVyKHRleHQpCgppZiBfX25hbWVfXyA9PSAiX19tYWluX18iOgogICAgYm90ID0gQXNzaXN0YW50KHN5cy5hcmd2WzFdIGlmIGxlbihzeXMuYXJndikgPiAxIGVsc2UgInhpYW9tYW4iLAogICAgICAgICAgICAgICAgICAgIGFwcHJvdmVfZm49bGFtYmRhIHQsIGE6IGlucHV0KGYiW+WuoeaJuV0ge3R9IHthfSDmibnlh4blkJfvvJ95L24gIikgPT0gInkiKQogICAgcHJpbnQoZiJ7Ym90Lm5hbWV977yIe0JPVFNbYm90LmJvdF9pZF1bJ3JvbGUnXX3vvInkuIrnur/vvIzovpPlhaUgcXVpdCDpgIDlh7oiKQogICAgd2hpbGUgVHJ1ZToKICAgICAgICB0ZXh0ID0gaW5wdXQoIuS9oO+8miIpLnN0cmlwKCkKICAgICAgICBpZiB0ZXh0IGluICgicXVpdCIsICJleGl0Iik6CiAgICAgICAgICAgIGJyZWFrCiAgICAgICAgaWYgdGV4dDoKICAgICAgICAgICAgcHJpbnQoZiJ7Ym90Lm5hbWV977yae2JvdC5jaGF0KHRleHQpfSIpCgojIC0tLS0g5Lit6L2s56uZ5ZCO56uv77yaa2V5IOWcqCBTZWN1cmUgVmF1bHTvvIznu48gc3Vycm9nYXRlIOazqOWFpe+8jOS4jeiQveaWh+S7tiAtLS0tCmNsYXNzIFNoaXJvbmVCYWNrZW5kOgogICAgbmFtZSA9ICJzaGlyb25lIjsgdmVyc2lvbiA9ICJkZWVwc2Vlay12NC4xLWZsYXNoIgogICAgZGVmIGdlbmVyYXRlKHNlbGYsIG1lc3NhZ2VzLCBjb25maWc9Tm9uZSk6CiAgICAgICAgc3lzLnBhdGguaW5zZXJ0KDAsICIvb3B0L211c2Uvc2tpbGxzL2N1c3RvbS1jb25uZWN0b3Itc2V0dXAvYmluIikKICAgICAgICBzeXMucGF0aC5pbnNlcnQoMCwgb3MucGF0aC5leHBhbmR1c2VyKCJ+L3dvcmtzcGFjZS9jdXN0b20tY29ubmVjdG9ycy9jdXN0b20uc2hpcm9uZS9iaW4iKSkKICAgICAgICBmcm9tIGNoYXQgaW1wb3J0IGNhbGwKICAgICAgICBpbXBvcnQgdGltZQogICAgICAgIGZvciBhdHRlbXB0IGluIHJhbmdlKDMpOgogICAgICAgICAgICB0cnk6CiAgICAgICAgICAgICAgICBvdXQgPSBjYWxsKCIvY2hhdC9jb21wbGV0aW9ucyIsIHsibW9kZWwiOiBzZWxmLnZlcnNpb24sCiAgICAgICAgICAgICAgICAgICAgIm1lc3NhZ2VzIjogbWVzc2FnZXMsICJ0ZW1wZXJhdHVyZSI6IDAuMiwgIm1heF90b2tlbnMiOiAxMDI0fSkKICAgICAgICAgICAgICAgIGJyZWFrCiAgICAgICAgICAgIGV4Y2VwdCBFeGNlcHRpb24gYXMgZToKICAgICAgICAgICAgICAgIGlmIGF0dGVtcHQgPT0gMiBvciBub3QgYW55KGMgaW4gc3RyKGUpIGZvciBjIGluICgiNTAzIiwgIjUwMiIsICI0MjkiKSk6CiAgICAgICAgICAgICAgICAgICAgcmFpc2UKICAgICAgICAgICAgICAgIGltcG9ydCByYW5kb207IHRpbWUuc2xlZXAoKDIgKiogYXR0ZW1wdCkgKyByYW5kb20udW5pZm9ybSgwLCAxKSkKICAgICAgICByZXR1cm4gb3V0WyJjaG9pY2VzIl1bMF1bIm1lc3NhZ2UiXVsiY29udGVudCJdCgojIC0tLS0g5a6h5om56Zeo5o6l57q/77ya5YyF6KOFIG1uZW1vIOeahCBydW5fdG9vbO+8jOWNsemZqeW3peWFt+acquaJueWHhuS4jeaJp+ihjCAtLS0tCmltcG9ydCBzZWEuYWdlbnQucmVhY3QgYXMgX3JlYWN0Cl9vcmlnX3J1bl90b29sID0gX3JlYWN0LnJ1bl90b29sCl9hY3RpdmVfZ2F0ZSA9IE5vbmUKZGVmIF9nYXRlZF9ydW5fdG9vbCh0b29sLCAqKmFyZ3MpOgogICAgaWYgX2FjdGl2ZV9nYXRlIGlzIG5vdCBOb25lIGFuZCBub3QgX2FjdGl2ZV9nYXRlLmNoZWNrKHRvb2wsIGFyZ3MpOgogICAgICAgIHJldHVybiBmIueUqOaIt+acquaJueWHhuaJp+ihjCB7dG9vbH3vvIzlt7Llj5bmtojjgIIiCiAgICByZXR1cm4gX29yaWdfcnVuX3Rvb2wodG9vbCwgKiphcmdzKQpfcmVhY3QucnVuX3Rvb2wgPSBfZ2F0ZWRfcnVuX3Rvb2wKCiMgLS0tLSBDb21wb3NpbyDlt6XlhbfvvJprZXkg5LuO546v5aKD5Y+Y6YePIENPTVBPU0lPX0FQSV9LRVkg6K+777yM5LiN6JC95paH5Lu2IC0tLS0KZGVmIGNvbXBvc2lvX2V4ZWN1dGUodG9vbF9zbHVnLCBhcmd1bWVudHM9Tm9uZSk6CiAgICBpbXBvcnQganNvbiBhcyBfanNvbiwgdXJsbGliLnJlcXVlc3QgYXMgX3UKICAgIGtleSA9IG9zLmdldGVudigiQ09NUE9TSU9fQVBJX0tFWSIpCiAgICBpZiBub3Qga2V5OgogICAgICAgIHJldHVybiAi5pyq6K6+572uIENPTVBPU0lPX0FQSV9LRVkiCiAgICByZXEgPSBfdS5SZXF1ZXN0KGYiaHR0cHM6Ly9iYWNrZW5kLmNvbXBvc2lvLmRldi9hcGkvdjMuMS90b29scy9leGVjdXRlL3t0b29sX3NsdWd9IiwKICAgICAgICBkYXRhPV9qc29uLmR1bXBzKHsiYXJndW1lbnRzIjogYXJndW1lbnRzIG9yIHt9LCAidXNlcl9pZCI6ICJkZWZhdWx0In0pLmVuY29kZSgpLAogICAgICAgIGhlYWRlcnM9eyJDb250ZW50LVR5cGUiOiAiYXBwbGljYXRpb24vanNvbiIsICJ4LWFwaS1rZXkiOiBrZXl9KQogICAgd2l0aCBfdS51cmxvcGVuKHJlcSwgdGltZW91dD02MCkgYXMgcjoKICAgICAgICByZXR1cm4gX2pzb24ubG9hZChyKQo=
+"""个人助理 Demo：mnemo-sonnet-agent 内核 + OpenMausBot 式外壳。
+
+融合点（OpenMausBot 的产品形态）：
+- 侧边栏多个 bot，每个 bot 有自己的人格、模型、记忆空间，像联系人一样聊天
+- 危险动作先审批（approve what matters）
+- 本地优先：记忆和数据都在本机目录
+
+内核（mnemo）：
+- sea.agent.react.ReActAgent 负责思考-行动-观察循环
+- sea.memory.MemoryEngine 四层记忆，每个 bot 一个独立 root
+- sea.model.api.APIBackend 走 OpenAI 兼容接口；没 key 时用 MockBackend 离线演示
+"""
+from __future__ import annotations
+import json, os, sys
+sys.path.insert(0, os.path.expanduser("~/workspace/mnemo-sonnet-agent"))
+
+from sea.agent.react import ReActAgent, AgentConfig
+from sea.memory.memory_engine import MemoryEngine
+
+# ---- Bot 名册：人格 + 模型 + 记忆空间（OpenMausBot 式） ----
+BOTS = {
+    "xiaoman": {"name": "小满", "role": "日常助理，管提醒、记事、查资料",
+                "persona": "你是小满，用户的个人助理。说话简洁，先给结论。"},
+    "bianji":  {"name": "编辑", "role": "写作助理，管大纲、改稿、存稿",
+                "persona": "你是编辑，用户的写作助理。盯结构和钩子，改稿先说问题再给改法。"},
+    "gongcheng": {"name": "工程师", "role": "代码助理，管仓库、测试、发布",
+                "persona": "你是工程师，用户的代码助理。先验证再汇报，报确切数字。"},
+}
+
+# ---- 审批门：这些工具执行前必须用户点头（OpenMausBot approve 机制） ----
+NEEDS_APPROVAL = {"file_write", "python_exec", "composio_execute"}
+
+class ApprovalGate:
+    """包一层工具执行：危险工具先问，批准才放行。demo 里用回调模拟 UI 弹窗。"""
+    def __init__(self, approve_fn):
+        self.approve_fn = approve_fn
+        self.log = []
+    def check(self, tool: str, args: dict) -> bool:
+        if tool not in NEEDS_APPROVAL:
+            return True
+        ok = self.approve_fn(tool, args)
+        self.log.append({"tool": tool, "approved": ok})
+        return ok
+
+def make_backend():
+    """有 SEA_API_KEY 走真模型；没有走 Mock，离线也能演示流程。"""
+    if os.getenv("USE_SHIRONE", "1") == "1":
+        return ShironeBackend()
+    if os.getenv("SEA_API_KEY") or os.getenv("OPENAI_API_KEY"):
+        from sea.model.api import APIBackend
+        return APIBackend(model=os.getenv("SEA_MODEL", "deepseek-chat"))
+    from sea.model.mock import MockBackend
+    return MockBackend()
+
+class Assistant:
+    def __init__(self, bot_id="xiaoman", approve_fn=lambda t, a: True):
+        cfg = BOTS[bot_id]
+        self.bot_id, self.name, self.persona = bot_id, cfg["name"], cfg["persona"]
+        # 每个 bot 独立记忆目录，互不串话
+        self.memory = MemoryEngine(root=f"data/memory-{bot_id}")
+        self.gate = ApprovalGate(approve_fn)
+        self.agent = ReActAgent(make_backend(), memory=self.memory,
+                                name=self.name, config=AgentConfig(max_steps=6))
+    def chat(self, text: str) -> str:
+        # 人格注入任务前缀；记忆由 mnemo 自动召回注入
+        global _active_gate; _active_gate = self.gate
+        task = (self.persona + "\n硬约束：涉及用户的个人信息、偏好、历史约定、此前提到过的任何事实，"
+                "必须先调用 memory_search 查询。查询为空时明确回答「我这边没有相关记录」，严禁凭推测作答。"
+                f"\n用户说：{text}")
+        traj = self.agent.run(task)
+        return getattr(traj, "final_answer", None) or str(traj)
+    def remember(self, text: str):
+        return self.memory.remember(text)
+
+if __name__ == "__main__":
+    bot = Assistant(sys.argv[1] if len(sys.argv) > 1 else "xiaoman",
+                    approve_fn=lambda t, a: input(f"[审批] {t} {a} 批准吗？y/n ") == "y")
+    print(f"{bot.name}（{BOTS[bot.bot_id]['role']}）上线，输入 quit 退出")
+    while True:
+        text = input("你：").strip()
+        if text in ("quit", "exit"):
+            break
+        if text:
+            print(f"{bot.name}：{bot.chat(text)}")
+
+# ---- 中转站后端：key 在 Secure Vault，经 surrogate 注入，不落文件 ----
+class ShironeBackend:
+    name = "shirone"; version = "deepseek-v4.1-flash"
+    def generate(self, messages, config=None):
+        sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+        sys.path.insert(0, os.path.expanduser("~/workspace/custom-connectors/custom.shirone/bin"))
+        from chat import call
+        import time
+        for attempt in range(3):
+            try:
+                out = call("/chat/completions", {"model": self.version,
+                    "messages": messages, "temperature": 0.2, "max_tokens": 1024})
+                break
+            except Exception as e:
+                if attempt == 2 or not any(c in str(e) for c in ("503", "502", "429")):
+                    raise
+                import random; time.sleep((2 ** attempt) + random.uniform(0, 1))
+        return out["choices"][0]["message"]["content"]
+
+# ---- 审批门接线：包装 mnemo 的 run_tool，危险工具未批准不执行 ----
+import sea.agent.react as _react
+_orig_run_tool = _react.run_tool
+_active_gate = None
+def _gated_run_tool(tool, **args):
+    if _active_gate is not None and not _active_gate.check(tool, args):
+        return f"用户未批准执行 {tool}，已取消。"
+    return _orig_run_tool(tool, **args)
+_react.run_tool = _gated_run_tool
+
+# ---- Composio 工具：key 从环境变量 COMPOSIO_API_KEY 读，不落文件 ----
+def composio_execute(tool_slug, arguments=None):
+    import json as _json, urllib.request as _u
+    key = os.getenv("COMPOSIO_API_KEY")
+    if not key:
+        return "未设置 COMPOSIO_API_KEY"
+    req = _u.Request(f"https://backend.composio.dev/api/v3.1/tools/execute/{tool_slug}",
+        data=_json.dumps({"arguments": arguments or {}, "user_id": "default"}).encode(),
+        headers={"Content-Type": "application/json", "x-api-key": key})
+    with _u.urlopen(req, timeout=60) as r:
+        return _json.load(r)
