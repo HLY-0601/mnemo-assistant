@@ -10,8 +10,7 @@
 回答不是真模型。接真模型见 README「接模型（三档）」。
 
 **为什么默认走作者的中转站？**
-作者自用配置（`USE_SHIRONE=1`）。别人没有这个中转，设
-`USE_SHIRONE=0` + `SEA_API_KEY` 走任意 OpenAI 兼容接口即可。
+默认 Mock 离线。设 `SEA_API_KEY` + `SEA_API_BASE` 走任意 OpenAI 兼容接口。
 
 **记忆存在哪？会上传吗？**
 本机 `data/memory-<bot>/`，不进仓库。调模型时召回内容随提示词发出，
