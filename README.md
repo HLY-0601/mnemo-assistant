@@ -10,6 +10,8 @@
 
 内核是 [mnemo-sonnet-agent](https://github.com/HLY-0601/mnemo-sonnet-agent)（ReAct 循环 + 四层记忆），外壳借 OpenMausBot 的多 bot 名册与审批形态、Alma 的状态/skills/MCP/内置浏览器形态。记忆、审批、工具执行都在自己进程里，没有双写记忆，没有沙箱冲突。代价是放弃云电脑面板；Composio 连接可选接入。
 
+![界面](screenshot.png)
+
 ## 运行
 
 ```bash
@@ -20,7 +22,6 @@ python tests.py                   # 7 项离线测试
 ```
 
 > 截图：暂缺。跑起 `python web.py` 后截一张侧边栏 + 审批弹窗的图，
-> 放 `docs/screenshot.png` 再链到这里——不放假图。
 
 ## 接模型
 
