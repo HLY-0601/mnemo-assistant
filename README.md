@@ -21,7 +21,6 @@ python web.py                     # 网页，打开 http://127.0.0.1:8765
 python tests.py                   # 7 项离线测试
 ```
 
-> 截图：暂缺。跑起 `python web.py` 后截一张侧边栏 + 审批弹窗的图，
 
 ## 接模型
 
