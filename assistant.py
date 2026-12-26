@@ -9,10 +9,16 @@
 - sea.agent.react.ReActAgent 负责思考-行动-观察循环
 - sea.memory.MemoryEngine 四层记忆，每个 bot 一个独立 root
 - sea.model.api.APIBackend 走 OpenAI 兼容接口；没 key 时用 MockBackend 离线演示
+
+sea/ 为 vendored 内核，来源 HLY-0601/mnemo-sonnet-agent main @ c89ffc2
+（本地 clone 实际版本），见 sea/VENDOR.md。clone 下来装好 numpy 即可跑。
 """
 from __future__ import annotations
 import html, json, os, re, sys, threading, time, urllib.parse, urllib.request
-sys.path.insert(0, os.path.expanduser("~/workspace/mnemo-sonnet-agent"))
+# 优先用仓库内 vendored 的 sea/；没有才回退作者本地 mnemo 仓库
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _HERE if os.path.isdir(os.path.join(_HERE, "sea"))
+                else os.path.expanduser("~/workspace/mnemo-sonnet-agent"))
 
 from sea.agent.react import ReActAgent, AgentConfig
 from sea.memory.memory_engine import MemoryEngine
@@ -125,7 +131,7 @@ class Assistant:
         cfg = BOTS[bot_id]
         self.bot_id, self.name, self.persona = bot_id, cfg["name"], cfg["persona"]
         # 每个 bot 独立记忆目录，互不串话
-        self.memory = MemoryEngine(root=f"data/memory-{bot_id}")
+        self.memory = MemoryEngine(root=os.path.join(data_dir(), f"memory-{bot_id}"))
         self.gate = ApprovalGate(approve_fn)
         self.agent = ReActAgent(make_backend(), memory=self.memory,
                                 name=self.name, config=AgentConfig(max_steps=6))
