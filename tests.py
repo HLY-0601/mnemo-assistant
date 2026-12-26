@@ -1,4 +1,4 @@
-"""4 项断言：审批拒绝不执行 / 记忆隔离 / 先查再答前缀 / 提醒存取。
+"""7 项断言：审批拒绝不执行 / 记忆隔离 / 先查再答前缀 / 提醒存取。
 离线跑：USE_SHIRONE=0 且无 SEA_API_KEY 时走 Mock，不花钱。python tests.py
 """
 import os, sys, tempfile, time
@@ -31,4 +31,38 @@ add_reminder("开会", time.time() - 1); add_reminder("明天交稿", time.time(
 due = due_reminders(); assert [d["text"] for d in due] == ["开会"], due
 assert due_reminders() == [], "已弹出的不应重复"
 print("4 提醒存取 OK")
-print("全部 4 项通过")
+# 5 技能加载：3 个示例技能，任务前缀注入清单
+from assistant import load_skills, parse_html, browse
+skills = load_skills(); assert len(skills) == 3, skills
+assert {sk["name"] for sk in skills} == {"写作润色", "代码审查", "日常规划"}
+assert "可用技能" in xm.build_task("帮我改稿") and "写作润色" in xm.build_task("x")
+print("5 技能加载 OK")
+
+# 6 MCP 假 server：list + call 全链路（stdio JSON-RPC）
+fake = os.path.join(tmp, "fake_mcp.py")
+open(fake, "w").write(
+ "import json,sys\n"
+ "for line in sys.stdin:\n"
+ " m=json.loads(line)\n"
+ " if m.get('method')=='initialize': r={'protocolVersion':'2024-11-05'}\n"
+ " elif m.get('method')=='tools/list': r={'tools':[{'name':'echo','description':'回声'}]}\n"
+ " elif m.get('method')=='tools/call': r={'content':[{'type':'text','text':'echo:'+m['params']['arguments']['text']}]}\n"
+ " else: continue\n"
+ " print(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':r}),flush=True)\n")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mcp_client import MCPClient, mcp_call
+with MCPClient([sys.executable, fake]) as c:
+    assert [t["name"] for t in c.list_tools()] == ["echo"]
+    assert c.call_tool("echo", {"text": "hi"})["content"][0]["text"] == "echo:hi"
+cfg = os.path.join(tmp, "mcp.json")
+import json as _j; _j.dump({"mcpServers": {"fake": {"command": sys.executable, "args": [fake]}}}, open(cfg, "w"))
+assert mcp_call("fake", "echo", {"text": "yo"}, config_path=cfg) == "echo:yo"
+print("6 MCP 假 server OK")
+
+# 7 browse 解析：去 script/style、取标题正文；非 http 拒绝
+title, text = parse_html("<html><head><title>标题</title><style>.a{}</style></head>"
+                         "<body><script>evil()</script><p>正文一</p><p>正文二</p></body></html>")
+assert title == "标题" and "正文一" in text and "evil" not in text, (title, text)
+assert "只支持" in browse("file:///etc/passwd")
+print("7 browse 解析 OK")
+print("全部 7 项通过")
