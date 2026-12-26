@@ -18,7 +18,7 @@
 pip install -r requirements.txt   # numpy + requests，内核已 vendor 在 sea/
 python assistant.py xiaoman       # 命令行，或 bianji / gongcheng
 python web.py                     # 网页，打开 http://127.0.0.1:8765
-python tests.py                   # 7 项离线测试
+python tests.py                   # 8 项离线测试
 ```
 
 
@@ -43,6 +43,17 @@ python tests.py                   # 7 项离线测试
 - **Skills**（Alma 式）：`skills/*.md` 每技能一文件，自带写作润色 / 代码审查 / 日常规划，任务自动注入
 - **MCP 客户端**（Alma 式）：标准库 stdio JSON-RPC 连 MCP server，配置见 `mcp.example.json`，调用走审批
 - **内置浏览器**（Alma 式）：`browse(url)` 抓网页正文，限 http/https、超时与大小上限
+- **OpenAI 兼容接口**：`/v1/models` + `/v1/chat/completions`（含 SSE 流式），
+  三个 bot 当三个模型，Sable 等聊天前端填自定义服务地址即可直连
+
+## Sable 融合
+
+[Sable](https://github.com/HLY-0601/sable) 是成熟的纯静态聊天前端
+（命令面板、Markdown 渲染、会话导出），mnemo 是后端。融合不改 Sable 代码：
+`python web.py` 起后端后，Sable 设置里选「自定义服务」，
+地址填 `http://127.0.0.1:8765/v1`、Key 填任意非空字符串、
+模型填 `xiaoman` / `bianji` / `gongcheng`，三个 bot 就成了三个模型。
+审批弹窗仍只在 mnemo 网页，配置步骤与边界见 [docs/sable-fusion.md](docs/sable-fusion.md)。
 
 ## 防护边界（如实说明）
 
@@ -62,6 +73,7 @@ clone 下来装好依赖直接跑，不依赖作者本地仓库。
 - [审批门](docs/approval.md) — 哪些工具要批、工具级边界
 - [Composio](docs/composio.md) — 可选连接、项目 key 坑
 - [Alma 融合](docs/alma-fusion.md) — 借了什么、没借什么
+- [Sable 融合](docs/sable-fusion.md) — Sable 前端直连 mnemo 后端的配置与边界
 - [FAQ](docs/faq.md)
 
 ## 文件
