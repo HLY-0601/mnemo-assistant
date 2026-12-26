@@ -24,3 +24,13 @@ mnemo-sonnet-agent 内核 + OpenMausBot 产品形态。
 - 模型经第三方中转站调用时，中转商可见明文；敏感数据请直连模型厂商。
 
 - Composio：设 COMPOSIO_API_KEY（项目 key）后可用 composio_execute 调外部应用工具，执行走审批门；敏感应用（邮箱/日历）连接前先确认。
+
+## 功能清单
+- 多 bot 名册：小满（日常）/ 编辑（写作）/ 工程师（代码），各有人格、头像色块、独立四层记忆，互不串话
+- 审批门：file_write / python_exec / composio_execute 执行前须批准，网页端弹窗确认（120 秒超时自动拒绝），未批准不执行
+- 先查再答：涉及用户私有事实先 memory_search，查空明确答「没有相关记录」
+- 提醒/定时：remind 工具存 data/reminders.json，网页每 5 秒轮询，到期弹提示（只弹一次）
+- 真网页搜索：web_search / search 走 DuckDuckGo lite 端点，零 key 零依赖
+- 对话历史持久化：每 bot 存 data/history-<bot>.json（最近 200 条），重启回显不丢
+- 模型三档开关：中转站 / 任意 OpenAI 兼容接口 / Mock 离线
+- 测试：python tests.py（审批拒绝、记忆隔离、先查再答、提醒存取 4 项，离线不花钱）
