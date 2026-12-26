@@ -68,3 +68,7 @@ clone 下来装好依赖直接跑，不依赖作者本地仓库。
 
 `assistant.py` bot 名册与审批门；`web.py` 网页外壳；`sea/` vendored 内核；
 `examples/` 示例对话与配置；`tests.py` 测试；`docs/` 文档。
+
+## 设计
+
+界面按 [DESIGN.md](DESIGN.md) 令牌实现：Google Atmospheric Glass 毛玻璃规范（渐变背景、blur 玻璃层、8px 网格、大圆角），含无障碍与响应式。
