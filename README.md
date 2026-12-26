@@ -18,7 +18,7 @@
 pip install -r requirements.txt   # numpy + requests，内核已 vendor 在 sea/
 python assistant.py xiaoman       # 命令行，或 bianji / gongcheng
 python web.py                     # 网页，打开 http://127.0.0.1:8765
-python tests.py                   # 8 项离线测试
+python tests.py                   # 9 项离线测试
 ```
 
 
