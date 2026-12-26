@@ -11,7 +11,7 @@
 - sea.model.api.APIBackend 走 OpenAI 兼容接口；没 key 时用 MockBackend 离线演示
 """
 from __future__ import annotations
-import json, os, sys
+import html, json, os, re, sys, threading, time, urllib.parse, urllib.request
 sys.path.insert(0, os.path.expanduser("~/workspace/mnemo-sonnet-agent"))
 
 from sea.agent.react import ReActAgent, AgentConfig
@@ -20,12 +20,80 @@ from sea.memory.memory_engine import MemoryEngine
 # ---- Bot 名册：人格 + 模型 + 记忆空间（OpenMausBot 式） ----
 BOTS = {
     "xiaoman": {"name": "小满", "role": "日常助理，管提醒、记事、查资料",
-                "persona": "你是小满，用户的个人助理。说话简洁，先给结论。"},
+                "color": "#e8833a", "persona": "你是小满，用户的个人助理。说话简洁，先给结论。"},
     "bianji":  {"name": "编辑", "role": "写作助理，管大纲、改稿、存稿",
-                "persona": "你是编辑，用户的写作助理。盯结构和钩子，改稿先说问题再给改法。"},
+                "color": "#4a7dd4", "persona": "你是编辑，用户的写作助理。盯结构和钩子，改稿先说问题再给改法。"},
     "gongcheng": {"name": "工程师", "role": "代码助理，管仓库、测试、发布",
-                "persona": "你是工程师，用户的代码助理。先验证再汇报，报确切数字。"},
+                "color": "#3aa655", "persona": "你是工程师，用户的代码助理。先验证再汇报，报确切数字。"},
 }
+
+
+# ---- 数据目录：提醒/历史落这里（MNEMO_DATA_DIR 可覆盖，测试用临时目录） ----
+def data_dir():
+    d = os.getenv("MNEMO_DATA_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
+    os.makedirs(d, exist_ok=True); return d
+
+# ---- 提醒/定时：存 data/reminders.json，web 端轮询到期弹出 ----
+_rem_lock = threading.Lock()
+def _rem_path(): return os.path.join(data_dir(), "reminders.json")
+def _load_reminders():
+    try: return json.load(open(_rem_path(), encoding="utf-8"))
+    except Exception: return []
+def add_reminder(text, due_ts, bot="xiaoman"):
+    with _rem_lock:
+        items = _load_reminders()
+        item = {"id": int(time.time()*1000), "text": text, "due": float(due_ts),
+                "bot": bot, "fired": False}
+        items.append(item)
+        json.dump(items, open(_rem_path(), "w", encoding="utf-8"), ensure_ascii=False)
+        return item
+def due_reminders(now=None):
+    """返回已到期未弹出的提醒并标记 fired（只弹一次）。"""
+    now = time.time() if now is None else now
+    with _rem_lock:
+        items = _load_reminders(); due = []
+        for it in items:
+            if not it["fired"] and it["due"] <= now:
+                it["fired"] = True; due.append(it)
+        if due:
+            json.dump(items, open(_rem_path(), "w", encoding="utf-8"), ensure_ascii=False)
+        return due
+def remind(text, minutes=0, at=None, bot="xiaoman"):
+    """remind 工具：minutes 分钟后，或 at='YYYY-MM-DD HH:MM' 时提醒。"""
+    if at:
+        due = time.mktime(time.strptime(at, "%Y-%m-%d %H:%M"))
+    else:
+        due = time.time() + float(minutes) * 60
+    add_reminder(text, due, bot)
+    return f"已设提醒：{time.strftime('%Y-%m-%d %H:%M', time.localtime(due))} {text}"
+
+# ---- 真网页搜索：DuckDuckGo html 端点，零 key 零依赖 ----
+def web_search(query, limit=5):
+    # html 端点常被验证码拦，lite 端点稳；解析 result-link + result-snippet
+    url = "https://lite.duckduckgo.com/lite/?q=" + urllib.parse.quote(query)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    page = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", "ignore")
+    hits = re.findall(r'href="([^"]+)" class=.result-link.>(.*?)</a>.*?'
+                      r"class='result-snippet'[^>]*>(.*?)</td>", page, re.S)
+    if not hits:  # 兜底 html 端点格式
+        hits = re.findall(r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>.*?'
+                          r'class="result__snippet"[^>]*>(.*?)</a>', page, re.S)
+    out = []
+    for href, title, snip in hits[:limit]:
+        clean = lambda t: html.unescape(re.sub(r"<[^>]+>", "", t)).strip()
+        real = urllib.parse.parse_qs(urllib.parse.urlparse(html.unescape(href)).query).get("uddg", [href])[0]
+        out.append(f"- {clean(title)}\n  {clean(snip)}\n  {real}")
+    return "\n".join(out) or "没有搜到结果"
+
+# ---- 对话历史持久化：每 bot 一个 json，重启不丢 ----
+def _hist_path(bot_id): return os.path.join(data_dir(), f"history-{bot_id}.json")
+def load_history(bot_id):
+    try: return json.load(open(_hist_path(bot_id), encoding="utf-8"))
+    except Exception: return []
+def append_history(bot_id, role, text):
+    hist = load_history(bot_id)
+    hist.append({"role": role, "text": text, "ts": time.time()})
+    json.dump(hist[-200:], open(_hist_path(bot_id), "w", encoding="utf-8"), ensure_ascii=False)
 
 # ---- 审批门：这些工具执行前必须用户点头（OpenMausBot approve 机制） ----
 NEEDS_APPROVAL = {"file_write", "python_exec", "composio_execute"}
@@ -61,14 +129,18 @@ class Assistant:
         self.gate = ApprovalGate(approve_fn)
         self.agent = ReActAgent(make_backend(), memory=self.memory,
                                 name=self.name, config=AgentConfig(max_steps=6))
-    def chat(self, text: str) -> str:
-        # 人格注入任务前缀；记忆由 mnemo 自动召回注入
-        global _active_gate; _active_gate = self.gate
-        task = (self.persona + "\n硬约束：涉及用户的个人信息、偏好、历史约定、此前提到过的任何事实，"
+    def build_task(self, text: str) -> str:
+        return (self.persona + "\n硬约束：涉及用户的个人信息、偏好、历史约定、此前提到过的任何事实，"
                 "必须先调用 memory_search 查询。查询为空时明确回答「我这边没有相关记录」，严禁凭推测作答。"
+                "\n额外工具：remind(text, minutes) 设提醒；web_search(query) 真网页搜索。"
                 f"\n用户说：{text}")
-        traj = self.agent.run(task)
-        return getattr(traj, "final_answer", None) or str(traj)
+    def chat(self, text: str) -> str:
+        global _active_gate, _active_bot; _active_gate = self.gate; _active_bot = self.bot_id
+        append_history(self.bot_id, "user", text)
+        traj = self.agent.run(self.build_task(text))
+        reply = getattr(traj, "final_answer", None) or str(traj)
+        append_history(self.bot_id, "bot", reply)
+        return reply
     def remember(self, text: str):
         return self.memory.remember(text)
 
@@ -105,10 +177,17 @@ class ShironeBackend:
 # ---- 审批门接线：包装 mnemo 的 run_tool，危险工具未批准不执行 ----
 import sea.agent.react as _react
 _orig_run_tool = _react.run_tool
-_active_gate = None
+_active_gate = None; _active_bot = "xiaoman"
 def _gated_run_tool(tool, **args):
     if _active_gate is not None and not _active_gate.check(tool, args):
         return f"用户未批准执行 {tool}，已取消。"
+    if tool == "remind":
+        return remind(bot=_active_bot, **args)
+    if tool in ("web_search", "search"):  # search 接真网页搜索，不再是占位
+        try: return web_search(args.get("query", ""))
+        except Exception as e: return f"[搜索失败] {e}"
+    if tool == "composio_execute":
+        return str(composio_execute(args.get("tool_slug", ""), args.get("arguments")))
     return _orig_run_tool(tool, **args)
 _react.run_tool = _gated_run_tool
 
