@@ -18,7 +18,8 @@
 pip install -r requirements.txt   # numpy + requests，内核已 vendor 在 sea/
 python assistant.py xiaoman       # 命令行，或 bianji / gongcheng
 python web.py                     # 网页，打开 http://127.0.0.1:8765
-python tests.py                   # 13 项离线测试
+python tests.py                   # 19 项离线测试
+python evals.py                   # 18 题固定评测
 ```
 
 
@@ -46,9 +47,20 @@ python tests.py                   # 13 项离线测试
 - **学习闭环**（Hermes 式）：任务后自动提炼技能草稿到 `skills/learned/` 待审，
   批准才生效；使用计数记成败，`dream()` 退休低成功率技能
 - **多 bot 派活**（DeepSeekBot 式）：`delegate(bot, task)` 把子任务派给另一个 bot
-  并拿回结果，记忆仍隔离、危险工具审批不变，嵌套上限 2 防死循环
-- **文档编译**（knowledge-compiler 式）：`compile_doc(path)` 把 PDF/txt/md 编译成
-  带来源标注的 Markdown 笔记并分块进对应 bot 记忆（走审批）
+  并拿回结果，记忆仍隔离、危险工具审批不变，嵌套上限 2 防死循环；
+  `delegate_many` 线程池并行派活，`submit_delegate` 入队 + 进度查询
+  （`GET /delegate/jobs`）
+- **文档编译**（knowledge-compiler 式）：`compile_doc(path)` 把
+  PDF/docx/pptx/txt/md 编译成带来源标注的 Markdown 笔记并分块进
+  对应 bot 记忆（走审批，标准库解析，扫描件明说降级）
+- **熔断与预算**：工具调用/token 预算上限、连续失败熔断（冷却后半开）、
+  只读工具指数退避重试，环境变量可调
+- **评测与技能判定**：evals 18 题；`chat(expected=...)` 结果与预期
+  自动比对记技能成败，低成功率技能 dream 退休
+- **记忆存储层**：冲突 current/superseded 标记互链、召回默认只给
+  current；写入校验类型/来源/时间必填、密钥样式拒绝落盘
+- **常驻恢复**：断点/派活任务/待审批落盘，崩溃后恢复标记
+  interrupted（不自动重跑防重复副作用），待审批超时安全取消
 - **OpenAI 兼容接口**：`/v1/models` + `/v1/chat/completions`（含 SSE 流式），
   三个 bot 当三个模型，Sable 等聊天前端填自定义服务地址即可直连
 
@@ -64,7 +76,7 @@ python tests.py                   # 13 项离线测试
 ## 防护边界（如实说明）
 
 - 审批是工具级：批准 python_exec 后，代码内部写文件不再二次审批。批准即信任这段代码。
-- 记忆冲突消解在模型推理时做（新旧条目都留，模型判新者为准），存储层未做 supersede 标记；记忆量大后需补。
+- 记忆冲突存储层已做 supersede 标记，但只在显式 conflict_key/supersedes 时触发；没带 key 的旧条目仍靠模型推理消解，不做语义自动冲突检测。
 - 模型经第三方中转站调用时，中转商可见明文。敏感数据请直连模型厂商。
 - 敏感应用（邮箱 / 日历）连 Composio 前先确认范围。
 
@@ -81,6 +93,7 @@ clone 下来装好依赖直接跑，不依赖作者本地仓库。
 - [Alma 融合](docs/alma-fusion.md) — 借了什么、没借什么
 - [Sable 融合](docs/sable-fusion.md) — Sable 前端直连 mnemo 后端的配置与边界
 - [三项融合](docs/hermes-deepseekbot-knowledge-fusion.md) — Hermes 学习闭环 / 多 bot 派活 / 文档编译，借了什么、短板在哪
+- [可靠性补齐](docs/reliability.md) — 熔断预算 / 评测判定 / 记忆存储层 / 并行派活 / docx·pptx / 常驻恢复
 - [FAQ](docs/faq.md)
 
 ## 文件
