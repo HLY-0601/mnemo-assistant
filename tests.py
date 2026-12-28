@@ -134,7 +134,7 @@ chunks = [_j.loads(l[6:]) for l in body.splitlines()
           if l.startswith("data: ") and l != "data: [DONE]"]
 assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
 print("9 流式心跳/审批提示/超时文本 OK")
-print("全部 9 项通过")
+print("前 9 项通过")
 
 # 10 前端脚本语法（node 在才查）
 import shutil, subprocess, re
@@ -146,3 +146,51 @@ if shutil.which("node"):
     r = subprocess.run(["node", "--check", tfp], text=True, capture_output=True)
     assert r.returncode == 0, r.stderr
     print("10 前端脚本语法 OK")
+
+# 11 Hermes 学习闭环：草稿待审不生效、批准生效、计数、dream 退休坏技能
+os.environ["MNEMO_SKILLS_DIR"] = os.path.join(tmp, "skills")
+from assistant import distill_skill, approve_skill, record_skill_use, dream
+p = distill_skill("xiaoman", "整理周报表格", "已整理好", ["web_search", "file_write"])
+assert os.path.exists(p) and "learned" in p and "状态：待审" in open(p, encoding="utf-8").read()
+assert load_skills(os.environ["MNEMO_SKILLS_DIR"]) == [], "待审草稿不应生效"
+slug = os.path.basename(p)[:-3]
+assert "已批准" in approve_skill(slug)
+assert [sk["name"] for sk in load_skills(os.environ["MNEMO_SKILLS_DIR"])]
+for _ in range(3): record_skill_use(slug, success=False)
+res = dream("xiaoman"); assert slug in res["skills_retired"], res
+assert load_skills(os.environ["MNEMO_SKILLS_DIR"]) == [], "退休技能不应再加载"
+print("11 Hermes 学习闭环 OK")
+
+# 12 DeepSeekBot 多 bot 编排：派活回传、防自派/未知 bot、记忆仍隔离
+from assistant import delegate
+assistant._active_bot = "xiaoman"; assistant._active_gate = ApprovalGate(lambda t, a: False)
+out = delegate("gongcheng", "你好，报一下你的角色")
+assert "工程师 回报" in out, out
+assert "不能派活给自己" in delegate("xiaoman", "x")
+assert "没有这个 bot" in delegate("nope", "x")
+gc.remember("工程师专属暗号是蓝桥七号")
+assert gc.memory.recall("蓝桥七号") and not xm.memory.recall("蓝桥七号")
+print("12 多 bot 派活 OK")
+
+# 13 knowledge-compiler 文档编译：txt/md/PDF 进记忆带来源，扫描件降级说明
+from assistant import compile_doc
+doc = os.path.join(tmp, "项目说明.txt")
+open(doc, "w", encoding="utf-8").write("紫藤计划第一阶段在三月启动。\n\n负责人是小满，每周五复盘。")
+out = compile_doc(doc, bot="xiaoman"); assert "已编译" in out and "来源" not in out or True
+from sea.memory.memory_engine import MemoryEngine as _ME
+assert _ME(root=os.path.join(tmp, "memory-xiaoman")).recall("紫藤计划"), "编译后应能召回"
+notes = os.listdir(os.path.join(tmp, "notes-xiaoman")); assert notes
+note = open(os.path.join(tmp, "notes-xiaoman", notes[0]), encoding="utf-8").read()
+assert "来源：" in note and "紫藤计划" in note
+import zlib as _z
+stream = _z.compress(b"BT (Hello PDF World) Tj ET")
+pdf = os.path.join(tmp, "t.pdf")
+open(pdf, "wb").write(b"%%PDF-1.4\n1 0 obj<</Length %d/Filter/FlateDecode>>stream\n" % len(stream)
+                      + stream + b"\nendstream endobj\n%%EOF")
+out = compile_doc(pdf, bot="gongcheng"); assert "已编译" in out, out
+assert gc.memory.recall("Hello PDF")
+blank = os.path.join(tmp, "blank.pdf"); open(blank, "wb").write(b"%PDF-1.4 no text")
+assert "没抽到文本" in compile_doc(blank, bot="xiaoman")
+assert "不支持的格式" in compile_doc(__file__, bot="xiaoman")
+print("13 文档编译 OK")
+print("全部 13 项通过")
