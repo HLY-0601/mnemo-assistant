@@ -174,19 +174,18 @@ list.innerHTML=Object.entries(bs).map(([k,v])=>
 document.querySelectorAll('.bot').forEach(e=>e.onclick=()=>{cur=e.dataset.k;
 hname.textContent=BOTS[cur].name;
 document.querySelectorAll('.bot').forEach(x=>x.classList.toggle('on',x==e));showHist()});showHist()});
-async function send(){let t=in.value.trim();if(!t)return;in.value='';
+async function send(){let inp=document.getElementById('in');let t=inp.value.trim();if(!t)return;inp.value='';
 log.innerHTML+=bubble('user',t);log.scrollTop=1e9;
 let r=await fetch('/chat',{method:'POST',body:JSON.stringify({bot:cur,text:t})}).then(r=>r.json());
 log.innerHTML+=bubble('bot',r.reply);log.scrollTop=1e9}
-in.onkeydown=e=>{if(e.key=='Enter')send()};
+document.getElementById('in').onkeydown=e=>{if(e.key=='Enter')send()};
 const STL={idle:'',thinking:'思考中',waiting:'等审批'};
 setInterval(async()=>{let s=await fetch('/status').then(r=>r.json());
 for(let k in s){let d=document.getElementById('st-'+k),l=document.getElementById('stl-'+k);
 if(d)d.className='st '+s[k];if(l)l.textContent=STL[s[k]]||''}},1000);
 setInterval(async()=>{let p=await fetch('/pending').then(r=>r.json());
 if(p.length&&pid===null){pid=p[0].id;
-mtext.textContent=p[0].tool+'
-'+JSON.stringify(p[0].args,null,1);
+mtext.textContent=p[0].tool+'\n'+JSON.stringify(p[0].args,null,1);
 modal.style.display='flex'}},1000);
 async function decide(ok){await fetch('/approve',{method:'POST',body:JSON.stringify({id:pid,ok})});
 pid=null;modal.style.display='none'}
