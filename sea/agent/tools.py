@@ -191,8 +191,14 @@ _GLOBAL_MEMORY = None
 
 
 def bind_memory(memory) -> None:
+    """绑定当前线程的记忆（并行派活时各 bot 不串话）；全局作旧调用兜底。"""
     global _GLOBAL_MEMORY
+    _LOCAL.memory = memory
     _GLOBAL_MEMORY = memory
+
+
+def _bound_memory():
+    return getattr(_LOCAL, "memory", None) or _GLOBAL_MEMORY
 
 
 @register_tool(
@@ -201,13 +207,14 @@ def bind_memory(memory) -> None:
     "只有用户说「以前」「记得吗」「上次」时才用；查新知识一律用 search",
     {"query": "检索词"})
 def memory_search(query: str, top_k: int = 3) -> str:
-    if _GLOBAL_MEMORY is None:
+    mem = _bound_memory()
+    if mem is None:
         return "（记忆引擎未绑定）"
     try:
         k = max(1, min(20, int(top_k)))
     except (TypeError, ValueError):
         k = 3
-    hits = _GLOBAL_MEMORY.recall(str(query or ""), top_k=k)
+    hits = mem.recall(str(query or ""), top_k=k)
     if not hits:
         return "未检索到相关记忆"
     return "\n".join(f"- [{h.item.kind}] {h.item.text[:200]}（相关度 {h.score:.2f}）" for h in hits)
@@ -215,10 +222,15 @@ def memory_search(query: str, top_k: int = 3) -> str:
 
 @register_tool("memory_remember", "把重要信息写入长期记忆", {"text": "要记住的内容"})
 def memory_remember(text: str) -> str:
-    if _GLOBAL_MEMORY is None:
+    mem = _bound_memory()
+    if mem is None:
         return "（记忆引擎未绑定）"
     text = str(text or "")
-    _GLOBAL_MEMORY.remember(text, layer=MemoryLayer.SEMANTIC, kind="note", salience=0.7)
+    try:
+        mem.remember(text, layer=MemoryLayer.SEMANTIC, kind="note",
+                     salience=0.7, source="tool:memory_remember")
+    except ValueError as e:
+        return f"[记忆写入拒绝] {e}"
     return f"已记住：{text[:60]}"
 
 
