@@ -135,3 +135,14 @@ chunks = [_j.loads(l[6:]) for l in body.splitlines()
 assert chunks[-1]["choices"][0]["finish_reason"] == "stop"
 print("9 流式心跳/审批提示/超时文本 OK")
 print("全部 9 项通过")
+
+# 10 前端脚本语法（node 在才查）
+import shutil, subprocess, re
+if shutil.which("node"):
+    js = re.search(r"<script>(.*)</script>", open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "web.py"), encoding="utf-8").read(), re.S).group(1)
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as tf:
+        tf.write(js); tfp = tf.name
+    r = subprocess.run(["node", "--check", tfp], text=True, capture_output=True)
+    assert r.returncode == 0, r.stderr
+    print("10 前端脚本语法 OK")
