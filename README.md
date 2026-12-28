@@ -18,7 +18,7 @@
 pip install -r requirements.txt   # numpy + requests，内核已 vendor 在 sea/
 python assistant.py xiaoman       # 命令行，或 bianji / gongcheng
 python web.py                     # 网页，打开 http://127.0.0.1:8765
-python tests.py                   # 19 项离线测试
+python tests.py                   # 23 项离线测试
 python evals.py                   # 18 题固定评测
 ```
 
@@ -61,6 +61,10 @@ python evals.py                   # 18 题固定评测
   current；写入校验类型/来源/时间必填、密钥样式拒绝落盘
 - **常驻恢复**：断点/派活任务/待审批落盘，崩溃后恢复标记
   interrupted（不自动重跑防重复副作用），待审批超时安全取消
+- **视觉 GUI 导航**：`gui_locate(html, target)` DOM 解析定位点击坐标，截图坐标映射
+- **沙箱执行**：`sandbox_exec(code)` 子进程隔离、资源限制、失败回滚（须审批）
+- **工具输出消毒**：搜索/浏览/MCP 输出自动剥隐藏注入与图片外联
+- **影子回归**：新旧轨迹 diff，偏离超阈值阻断
 - **OpenAI 兼容接口**：`/v1/models` + `/v1/chat/completions`（含 SSE 流式），
   三个 bot 当三个模型，Sable 等聊天前端填自定义服务地址即可直连
 
@@ -94,6 +98,8 @@ clone 下来装好依赖直接跑，不依赖作者本地仓库。
 - [Sable 融合](docs/sable-fusion.md) — Sable 前端直连 mnemo 后端的配置与边界
 - [三项融合](docs/hermes-deepseekbot-knowledge-fusion.md) — Hermes 学习闭环 / 多 bot 派活 / 文档编译，借了什么、短板在哪
 - [可靠性补齐](docs/reliability.md) — 熔断预算 / 评测判定 / 记忆存储层 / 并行派活 / docx·pptx / 常驻恢复
+- [GUI/沙箱/消毒/影子回归](docs/gui-sandbox-sanitize-shadow.md) — 四项补齐与诚实边界
+
 - [FAQ](docs/faq.md)
 
 ## 文件
