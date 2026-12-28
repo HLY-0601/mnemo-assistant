@@ -6,7 +6,9 @@
 """
 import json, threading, time, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from assistant import Assistant, BOTS, due_reminders, load_history, get_status
+from assistant import (Assistant, BOTS, due_reminders, load_history, get_status,
+                       list_delegate_jobs, get_delegate_job, data_dir,
+                       _atomic_json, _read_json)
 
 bots, pending, _seq = {}, {}, [0]
 APPROVAL_TIMEOUT = 120   # 秒；测试可注入短超时
@@ -15,12 +17,38 @@ APPROVAL_NOTICE = "此操作需要审批，请到 mnemo 网页确认"
 APPROVAL_TIMEOUT_NOTE = "审批超时，操作已取消"
 approval_timeouts = []   # 每次审批超时记一条，网关据此给最终回复拼可读文本
 
+def _pending_path():
+    import os; return os.path.join(data_dir(), "pending-approvals.json")
+def _persist_pending():
+    """待审批落盘：进程崩溃后能恢复标记，不会无声消失（工具默认不执行）。"""
+    _atomic_json(_pending_path(), [
+        {"id": pid, "tool": v["tool"], "args": v["args"],
+         "created_at": v["created_at"], "deadline": v["deadline"]}
+        for pid, v in pending.items()])
+def recover_pending_approvals(now=None):
+    """启动恢复：落盘的待审批其等待线程已随旧进程消失，统一标超时/中断，
+    工具不执行（安全默认）；返回恢复清单并清盘。"""
+    now = time.time() if now is None else now
+    items = _read_json(_pending_path(), []); recovered = []
+    for it in items:
+        it = dict(it)
+        it["recovered"] = "timeout" if it.get("deadline", 0) <= now else "interrupted"
+        recovered.append(it)
+        approval_timeouts.append({"tool": it.get("tool"), "ts": now,
+                                  "recovered": it["recovered"]})
+    if items:
+        _atomic_json(_pending_path(), [])
+    return recovered
 def approve_fn(tool, args, timeout=None):
     """危险工具执行前挂起，等页面弹窗点批准/拒绝（默认 120 秒超时自动拒绝）。"""
     _seq[0] += 1; pid = _seq[0]
-    ev = threading.Event(); pending[pid] = {"tool": tool, "args": args, "ev": ev, "ok": False}
-    decided = ev.wait(APPROVAL_TIMEOUT if timeout is None else timeout)
-    ok = pending.pop(pid)["ok"]
+    wait_s = APPROVAL_TIMEOUT if timeout is None else timeout
+    ev = threading.Event()
+    pending[pid] = {"tool": tool, "args": args, "ev": ev, "ok": False,
+                    "created_at": time.time(), "deadline": time.time() + wait_s}
+    _persist_pending()
+    decided = ev.wait(wait_s)
+    ok = pending.pop(pid)["ok"]; _persist_pending()
     if not decided:
         approval_timeouts.append({"tool": tool, "ts": time.time()})
         return False
@@ -222,6 +250,9 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/pending":
             self._json([{"id": k, "tool": v["tool"], "args": v["args"]} for k, v in pending.items()])
         elif u.path == "/reminders/due": self._json(due_reminders())
+        elif u.path == "/delegate/jobs":
+            job_id = q.get("id", [None])[0]
+            self._json(get_delegate_job(job_id) if job_id else list_delegate_jobs())
         else: self.send_response(404); self._cors(); self.end_headers()
     def do_POST(self):
         path = urllib.parse.urlparse(self.path).path
@@ -279,5 +310,8 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
 if __name__ == "__main__":
+    from assistant import recover_state
+    print("恢复报告：", recover_state())
+    print("待审批恢复：", recover_pending_approvals())
     print("http://127.0.0.1:8765")
     ThreadingHTTPServer(("127.0.0.1", 8765), H).serve_forever()
