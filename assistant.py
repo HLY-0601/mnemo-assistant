@@ -152,7 +152,7 @@ def append_history(bot_id, role, text):
     json.dump(hist[-200:], open(_hist_path(bot_id), "w", encoding="utf-8"), ensure_ascii=False)
 
 # ---- 审批门：这些工具执行前必须用户点头（OpenMausBot approve 机制） ----
-NEEDS_APPROVAL = {"file_write", "python_exec", "composio_execute", "mcp_call"}
+NEEDS_APPROVAL = {"file_write", "python_exec", "composio_execute", "mcp_call", "compile_doc"}
 
 class ApprovalGate:
     """包一层工具执行：危险工具先问，批准才放行。demo 里用回调模拟 UI 弹窗。"""
@@ -188,23 +188,34 @@ class Assistant:
         self.skills = SKILLS
         self.agent = ReActAgent(make_backend(), memory=self.memory,
                                 name=self.name, config=AgentConfig(max_steps=6))
+        _register_bot(self)
     def build_task(self, text: str) -> str:
         return (self.persona + "\n硬约束：涉及用户的个人信息、偏好、历史约定、此前提到过的任何事实，"
                 "必须先调用 memory_search 查询。查询为空时明确回答「我这边没有相关记录」，严禁凭推测作答。"
                 "\n额外工具：remind(text, minutes) 设提醒；web_search(query) 真网页搜索；"
-                "browse(url) 打开网页读正文；mcp_call(server, tool, arguments) 调 MCP 工具（须审批）。"
+                "browse(url) 打开网页读正文；mcp_call(server, tool, arguments) 调 MCP 工具（须审批）；"
+                "delegate(bot, task) 把子任务派给另一个 bot（xiaoman/bianji/gongcheng）并拿回结果；"
+                "compile_doc(path) 把 PDF/txt/md 编译成笔记进你的记忆（须审批）。"
                 + ("\n可用技能（任务匹配时按其提示词做）：\n" + "\n".join(
                     f"- {sk['name']}：{sk['description']} {sk['prompt']}" for sk in self.skills)
                    if self.skills else "")
                 + f"\n用户说：{text}")
     def chat(self, text: str) -> str:
         global _active_gate, _active_bot; _active_gate = self.gate; _active_bot = self.bot_id
+        _register_bot(self)
+        from sea.agent.tools import bind_memory; bind_memory(self.memory)
         append_history(self.bot_id, "user", text)
         set_status(self.bot_id, "thinking")
+        log_start = len(TOOL_LOG)
         try: traj = self.agent.run(self.build_task(text))
         finally: set_status(self.bot_id, "idle")
         reply = getattr(traj, "final_answer", None) or str(traj)
         append_history(self.bot_id, "bot", reply)
+        # Hermes 学习闭环：用了工具的任务自动提炼技能草稿（待审，不直接生效）
+        used = [e["tool"] for e in TOOL_LOG[log_start:] if not e.get("blocked")]
+        if used and len(text.strip()) >= 8 and os.getenv("MNEMO_LEARN", "1") != "0":
+            try: distill_skill(self.bot_id, text, reply, used)
+            except Exception: pass
         return reply
     def remember(self, text: str):
         return self.memory.remember(text)
@@ -259,6 +270,11 @@ def _gated_run_tool(tool, **args):
             from mcp_client import mcp_call
             return mcp_call(args.get("server", ""), args.get("tool", ""), args.get("arguments"))
         except Exception as e: return f"[MCP 调用失败] {e}"
+    if tool == "delegate":
+        return delegate(args.get("bot", ""), args.get("task", ""))
+    if tool == "compile_doc":
+        try: return compile_doc(args.get("path", ""), bot=_active_bot)
+        except Exception as e: return f"[文档编译失败] {e}"
     if tool == "composio_execute":
         return str(composio_execute(args.get("tool_slug", ""), args.get("arguments")))
     return _orig_run_tool(tool, **args)
@@ -306,8 +322,9 @@ def dream(bot_id="xiaoman"):
     import json as _json
     root = os.path.join(data_dir(), f"memory-{bot_id}")
     path = os.path.join(root, "items.json")
+    skills_retired = retire_bad_skills() if "retire_bad_skills" in globals() else []
     if not os.path.exists(path):
-        return {"bot": bot_id, "total": 0, "retired": 0}
+        return {"bot": bot_id, "total": 0, "retired": 0, "skills_retired": skills_retired}
     items = _json.load(open(path, encoding="utf-8"))
     if isinstance(items, dict):
         items = items.get("items", [])
@@ -320,4 +337,145 @@ def dream(bot_id="xiaoman"):
         else:
             seen[key] = it; it.setdefault("status", "current")
     _json.dump(items, open(path, "w", encoding="utf-8"), ensure_ascii=False)
-    return {"bot": bot_id, "total": len(items), "retired": retired}
+    return {"bot": bot_id, "total": len(items), "retired": retired, "skills_retired": skills_retired}
+
+# ---- 融合一：Hermes 学习闭环（借 NousResearch/hermes-agent 机制，MIT，自己实现）----
+# 任务后提炼技能草稿 -> skills/learned/ 待审；批准才进 skills/ 生效；
+# 使用计数/成败记 data/skill-stats.json；dream 退休低成功率技能。
+import hashlib as _hashlib
+def skills_dir():
+    d = os.getenv("MNEMO_SKILLS_DIR") or os.path.join(_HERE, "skills")
+    os.makedirs(os.path.join(d, "learned"), exist_ok=True); return d
+def _slug(text):
+    base = _re.sub(r"[^\w\u4e00-\u9fff]+", "-", text.strip())[:24].strip("-") or "skill"
+    return f"{base}-{_hashlib.md5(text.encode()).hexdigest()[:6]}"
+def distill_skill(bot_id, task, outcome, tools_used):
+    """从一次任务提炼技能草稿（启发式，不调模型）。同任务重复提炼只记一次改进。"""
+    slug = _slug(task)
+    path = os.path.join(skills_dir(), "learned", slug + ".md")
+    if os.path.exists(path):
+        record_skill_improvement(slug, f"{bot_id} 再次完成同类任务，工具：{','.join(tools_used)}")
+        return path
+    steps = "；".join(f"用 {t}" for t in dict.fromkeys(tools_used)) or "直接作答"
+    body = (f"# {task.strip()[:40]}\n说明：由 {bot_id} 任务自动提炼，待审。\n"
+            f"提示词：遇到同类任务时：{steps}；先查记忆再动手，危险动作走审批。\n"
+            f"状态：待审\n来源 bot：{bot_id}\n触发任务：{task.strip()[:200]}\n"
+            f"结果摘要：{str(outcome).strip()[:200]}\n")
+    open(path, "w", encoding="utf-8").write(body)
+    return path
+def approve_skill(slug):
+    """批准待审草稿：移入 skills/ 生效（load_skills 只读顶层，待审不生效）。"""
+    src = os.path.join(skills_dir(), "learned", slug + ".md")
+    if not os.path.exists(src): return f"没有待审技能 {slug}"
+    dst = os.path.join(skills_dir(), slug + ".md")
+    text = open(src, encoding="utf-8").read().replace("状态：待审", "状态：已批准")
+    open(dst, "w", encoding="utf-8").write(text); os.remove(src)
+    return f"技能 {slug} 已批准生效"
+def _stats_path(): return os.path.join(data_dir(), "skill-stats.json")
+def _load_stats():
+    try: return json.load(open(_stats_path(), encoding="utf-8"))
+    except Exception: return {}
+def record_skill_use(name, success=True):
+    stats = _load_stats(); st = stats.setdefault(name, {"uses": 0, "ok": 0, "fail": 0, "improvements": []})
+    st["uses"] += 1; st["ok" if success else "fail"] += 1
+    json.dump(stats, open(_stats_path(), "w", encoding="utf-8"), ensure_ascii=False)
+    return st
+def record_skill_improvement(name, note):
+    stats = _load_stats(); st = stats.setdefault(name, {"uses": 0, "ok": 0, "fail": 0, "improvements": []})
+    st["improvements"].append({"ts": _time.time(), "note": note})
+    json.dump(stats, open(_stats_path(), "w", encoding="utf-8"), ensure_ascii=False)
+    return st
+def retire_bad_skills(min_uses=3, min_rate=0.34):
+    """dream 用：用过 >=min_uses 且成功率 <min_rate 的已批准技能标退休并移走。"""
+    stats, retired = _load_stats(), []
+    for name, st in stats.items():
+        if st["uses"] >= min_uses and st["ok"] / max(st["uses"], 1) < min_rate:
+            src = os.path.join(skills_dir(), name + ".md")
+            if os.path.exists(src):
+                dst_dir = os.path.join(skills_dir(), "learned", "retired")
+                os.makedirs(dst_dir, exist_ok=True)
+                text = open(src, encoding="utf-8").read() + f"\n状态：已退休（{st['ok']}/{st['uses']} 成功）\n"
+                open(os.path.join(dst_dir, name + ".md"), "w", encoding="utf-8").write(text)
+                os.remove(src); retired.append(name)
+    return retired
+
+# ---- 融合二：DeepSeekBot 多 bot 编排（借 BotHarness/DeepSeekBot 形态，MIT）----
+# delegate(bot, task)：派活给另一个 bot，结果回传；记忆仍隔离，审批门沿用派活方。
+_bot_registry = {}
+def _register_bot(inst): _bot_registry[inst.bot_id] = inst
+_delegate_depth = threading.local()
+def delegate(bot_id, task):
+    if bot_id not in BOTS: return f"没有这个 bot：{bot_id}（可选 {','.join(BOTS)}）"
+    if bot_id == _active_bot: return "不能派活给自己"
+    depth = getattr(_delegate_depth, "n", 0)
+    if depth >= 2: return "派活层级太深，已拒绝（防 bot 互相派活死循环）"
+    caller_gate, caller_bot = _active_gate, _active_bot
+    target = _bot_registry.get(bot_id)
+    if target is None:  # 新建实例，审批回调沿用派活方，危险工具仍须用户点头
+        target = Assistant(bot_id, approve_fn=caller_gate.approve_fn if caller_gate else (lambda t, a: True))
+    _delegate_depth.n = depth + 1
+    try:
+        reply = target.chat(task)
+    finally:
+        _delegate_depth.n = depth
+        globals()["_active_gate"], globals()["_active_bot"] = caller_gate, caller_bot
+        caller = _bot_registry.get(caller_bot)
+        if caller is not None:
+            from sea.agent.tools import bind_memory; bind_memory(caller.memory)
+    return f"[{BOTS[bot_id]['name']} 回报] {reply}"
+
+# ---- 融合三：knowledge-compiler 文档编译（借 GoogleCloudPlatform 思路，Apache-2.0）----
+# compile_doc(path)：PDF/txt/md -> Markdown 笔记（带来源）+ 分块进对应 bot 记忆。
+# PDF 只用标准库：解 FlateDecode 流、抽 Tj/TJ 文本；扫描件/加密 PDF 抽不到会明说降级。
+def _pdf_text(raw):
+    import zlib
+    out = []
+    for m in _re.finditer(rb"stream\r?\n(.*?)endstream", raw, _re.S):
+        data = m.group(1)
+        try: data = zlib.decompress(data)
+        except Exception: pass
+        for s in _re.findall(rb"\((?:\\.|[^\\()])*\)\s*Tj", data):
+            out.append(_pdf_unescape(s[1:s.rfind(b")")]))
+        for arr in _re.findall(rb"\[(.*?)\]\s*TJ", data, _re.S):
+            parts = [_pdf_unescape(p[1:-1]) for p in _re.findall(rb"\((?:\\.|[^\\()])*\)", arr)]
+            if parts: out.append("".join(parts))
+        for hx in _re.findall(rb"<([0-9A-Fa-f\s]+)>\s*Tj", data):
+            try: out.append(bytes.fromhex(hx.decode()).decode("utf-16-be", "ignore"))
+            except Exception: pass
+    return "\n".join(t for t in out if t.strip())
+def _pdf_unescape(b):
+    b = b.replace(b"\\n", b"\n").replace(b"\\r", b"").replace(b"\\(", b"(") \
+         .replace(b"\\)", b")").replace(b"\\\\", b"\\")
+    for enc in ("utf-8", "gb18030", "latin-1"):
+        try: return b.decode(enc)
+        except Exception: continue
+    return ""
+def compile_doc(path, bot="xiaoman"):
+    if bot not in BOTS: return f"没有这个 bot：{bot}"
+    if not os.path.isfile(path): return f"文件不存在：{path}"
+    if os.path.getsize(path) > 10 * 1024 * 1024: return "文件超过 10MB，不编译"
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".pdf":
+        text = _pdf_text(open(path, "rb").read())
+        if not text.strip():
+            return ("PDF 没抽到文本（可能是扫描件或加密 PDF）。标准库降级说明："
+                    "装 pypdf 后可换解析器，或先把 PDF 转 txt 再编译。")
+    elif ext in (".txt", ".md", ".markdown"):
+        text = open(path, encoding="utf-8", errors="ignore").read()
+    else:
+        return f"不支持的格式 {ext}，只编译 PDF/txt/md"
+    title = os.path.splitext(os.path.basename(path))[0]
+    chunks = [c.strip() for c in _re.split(r"\n\s*\n", text) if c.strip()][:50]
+    notes_dir = os.path.join(data_dir(), f"notes-{bot}"); os.makedirs(notes_dir, exist_ok=True)
+    note_path = os.path.join(notes_dir, _slug(title) + ".md")
+    stamp = _time.strftime("%Y-%m-%d %H:%M")
+    note = (f"# {title}\n\n来源：{os.path.abspath(path)}\n编译时间：{stamp}\n"
+            f"归属 bot：{bot}\n\n" + "\n\n".join(chunks) + "\n")
+    open(note_path, "w", encoding="utf-8").write(note)
+    inst = _bot_registry.get(bot)
+    memory = inst.memory if inst is not None else MemoryEngine(
+        root=os.path.join(data_dir(), f"memory-{bot}"))
+    for c in chunks[:20]:
+        memory.remember(f"[文档《{title}》] {c[:500]}", kind="doc",
+                        meta={"source": os.path.abspath(path)})
+    return f"已编译《{title}》：笔记 {note_path}，{len(chunks)} 段进 {BOTS[bot]['name']} 记忆（带来源标注）"
