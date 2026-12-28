@@ -1,4 +1,4 @@
-"""9 项断言：审批拒绝不执行 / 记忆隔离 / 先查再答前缀 / 提醒存取 / OpenAI 接口。
+"""19 项断言：审批拒绝不执行 / 记忆隔离 / 先查再答前缀 / 提醒存取 / OpenAI 接口。
 离线跑：USE_SHIRONE=0 且无 SEA_API_KEY 时走 Mock，不花钱。python tests.py
 """
 import os, sys, tempfile, time
@@ -193,4 +193,140 @@ blank = os.path.join(tmp, "blank.pdf"); open(blank, "wb").write(b"%PDF-1.4 no te
 assert "没抽到文本" in compile_doc(blank, bot="xiaoman")
 assert "不支持的格式" in compile_doc(__file__, bot="xiaoman")
 print("13 文档编译 OK")
-print("全部 13 项通过")
+# 14 熔断与预算：步数/token 上限、连续失败熔断+半开、退避重试
+os.environ["MNEMO_RETRY_BASE"] = "0"
+from assistant import (RunBudget, circuit_check, circuit_record, circuit_reset,
+                       retry_with_backoff, judge_outcome, evaluate_skill)
+assistant._ctx.budget = RunBudget(max_tool_calls=2, token_budget=10**9)
+assistant._ctx.bot, assistant._ctx.gate = "xiaoman", ApprovalGate(lambda t, a: True)
+assert "4" in assistant._hooked_run_tool("calculator", expression="2+2")
+assert "9" in assistant._hooked_run_tool("calculator", expression="3*3")
+assert "预算熔断" in assistant._hooked_run_tool("calculator", expression="1+1")
+assistant._ctx.budget = RunBudget(max_tool_calls=99, token_budget=1)
+assistant._ctx.budget.charge_text("x" * 100)
+assert "token" in assistant._hooked_run_tool("calculator", expression="1+1")
+assistant._ctx.budget = None
+circuit_reset()
+os.environ["MNEMO_CIRCUIT_THRESHOLD"] = "3"; os.environ["MNEMO_CIRCUIT_COOLDOWN"] = "60"
+for _ in range(3):
+    assert "[计算失败]" in assistant._hooked_run_tool("calculator", expression="1/0")
+assert "熔断中" in assistant._hooked_run_tool("calculator", expression="2+2")
+circuit_record("calculator", success=True)  # 成功清零/半开恢复
+assert circuit_check("calculator") is None
+assert "4" in assistant._hooked_run_tool("calculator", expression="2+2")
+tries = [0]
+def _flaky():
+    tries[0] += 1
+    return "[搜索失败] 503" if tries[0] < 3 else "搜到了"
+assert retry_with_backoff(_flaky, attempts=3, sleep=lambda _: None) == "搜到了" and tries[0] == 3
+print("14 熔断与预算 OK")
+
+# 15 技能成败自动判定：预期比对记账（str/list/dict/无预期不记）
+assert judge_outcome("答案是 42", "42") is True
+assert judge_outcome("答案是 420", "42") is False
+assert judge_outcome("已整理周报并发送", ["周报", "发送"]) is True
+assert judge_outcome("失败了", {"contains": ["成功"], "not_contains": ["失败"]}) is False
+assert judge_outcome("随便", None) is None
+before = assistant._load_stats().get("写作润色", {}).get("uses", 0)
+assert evaluate_skill("写作润色", "润色完成", "润色完成") is True
+assert evaluate_skill("写作润色", "没做", "润色完成") is False
+st = assistant._load_stats()["写作润色"]
+assert st["uses"] == before + 2 and st["ok"] >= 1 and st["fail"] >= 1
+reply = xm.chat("写作润色 这句", expected="不存在的预期词组xyz", skill="写作润色")
+assert assistant._load_stats()["写作润色"]["uses"] == before + 3
+print("15 技能自动判定 OK")
+
+# 16 记忆存储层：冲突 superseded 标记、写入校验、密钥拒绝、召回只给 current
+old = xm.remember("用户以前喝薄红茶加柠檬", kind="preference", conflict_key="drink")
+new = xm.remember("用户现在改喝美式咖啡不加糖", kind="preference", conflict_key="drink")
+assert old.status == "superseded" and old.superseded_by == new.id
+assert new.status == "current" and new.supersedes == old.id and new.source == "user"
+hits = [r.item.text for r in xm.memory.recall("用户喝什么")]
+assert any("美式" in h for h in hits) and not any("薄红茶" in h for h in hits), hits
+all_hits = xm.memory.recall("薄红茶柠檬", include_superseded=True)
+assert any(r.item.status == "superseded" for r in all_hits)
+for bad in [dict(text="x", kind="", source="user"),
+            dict(text="x", kind="note", source=""),
+            dict(text="key sk-" + "a" * 20, kind="note", source="user"),
+            dict(text="  ", kind="note", source="user")]:
+    try:
+        xm.memory.remember(**bad); raise AssertionError(f"应拒绝 {bad}")
+    except ValueError:
+        pass
+from assistant import dream as _dream2
+_dream2("xiaoman")  # dream 不应抹掉 superseded 标记
+recs = _j.load(open(os.path.join(tmp, "memory-xiaoman", "items.json"), encoding="utf-8"))
+assert any(r.get("status") == "superseded" and r.get("source") for r in recs)
+print("16 记忆冲突标记与校验 OK")
+
+# 17 并行派活：线程池多 bot、任务队列、进度回传、记忆隔离
+from assistant import delegate_many, submit_delegate, wait_delegate_job, list_delegate_jobs
+assistant._active_bot = "xiaoman"; assistant._active_gate = ApprovalGate(lambda t, a: False)
+assistant._ctx.bot, assistant._ctx.gate = "xiaoman", assistant._active_gate
+progress = []
+out = delegate_many([{"bot": "bianji", "task": "你好，报角色"},
+                     {"bot": "gongcheng", "task": "你好，报角色"}],
+                    on_progress=lambda j: progress.append(j["status"]))
+assert "编辑 回报" in out and "工程师 回报" in out, out
+assert "done" in progress, progress
+job_id = submit_delegate("bianji", "再报一次角色")
+job = wait_delegate_job(job_id, timeout=30)
+assert job["status"] == "done" and job["progress"] == 100 and "编辑" in job["result"], job
+assert any(j["id"] == job_id for j in list_delegate_jobs())
+assert os.path.exists(os.path.join(tmp, "delegate-jobs.json"))
+print("17 并行派活与进度 OK")
+
+# 18 文档编译补全：docx/pptx 标准库解析、损坏文件降级、扫描 PDF 降级
+import zipfile as _zip
+docx = os.path.join(tmp, "计划.docx")
+with _zip.ZipFile(docx, "w") as z:
+    z.writestr("word/document.xml",
+               '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+               '<w:body><w:p><w:r><w:t>青梧计划三月启动</w:t></w:r></w:p>'
+               '<w:p><w:r><w:t>预算五万元</w:t></w:r></w:p></w:body></w:document>')
+assert "已编译" in compile_doc(docx, bot="xiaoman")
+assert xm.memory.recall("青梧计划")
+pptx = os.path.join(tmp, "汇报.pptx")
+with _zip.ZipFile(pptx, "w") as z:
+    for i, t in [(2, "第二页结论"), (1, "第一页背景")]:
+        z.writestr(f"ppt/slides/slide{i}.xml",
+                   '<?xml version="1.0"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+                   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp>'
+                   f'<p:txBody><a:p><a:r><a:t>{t}</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>')
+assert "已编译" in compile_doc(pptx, bot="gongcheng")
+assert gc.memory.recall("第一页背景")
+notes = [open(os.path.join(tmp, "notes-gongcheng", n), encoding="utf-8").read()
+         for n in os.listdir(os.path.join(tmp, "notes-gongcheng"))]
+assert any(n.index("第一页背景") < n.index("第二页结论") for n in notes if "第一页" in n)
+bad = os.path.join(tmp, "坏.docx"); open(bad, "wb").write(b"not a zip")
+assert "解析失败" in compile_doc(bad, bot="xiaoman")
+print("18 docx/pptx 编译 OK")
+
+# 19 常驻恢复：断点 interrupted、派活 job 恢复、待审批超时恢复、状态落盘
+from assistant import (save_checkpoint, recover_checkpoints, recover_state,
+                       recover_delegate_jobs, save_state)
+save_checkpoint("bianji", "写一半的大纲任务", stage="running")
+save_checkpoint("xiaoman", "已完成任务", stage="done", reply="好")
+interrupted = recover_checkpoints()
+assert [c["bot"] for c in interrupted] == ["bianji"], interrupted
+assert interrupted[0]["stage"] == "interrupted"
+# 模拟崩溃时 running 的 job
+_j.dump([{"id": "job_crash1", "bot": "gongcheng", "task": "跑测试", "caller": "xiaoman",
+          "status": "running", "progress": 50}],
+        open(os.path.join(tmp, "delegate-jobs.json"), "w", encoding="utf-8"))
+assistant._jobs.clear()
+jobs = recover_delegate_jobs()
+assert jobs and jobs[0]["status"] == "interrupted", jobs
+# 待审批：已过截止 -> timeout 恢复；未过 -> interrupted，工具不执行
+_j.dump([{"id": 91, "tool": "file_write", "args": {"path": "x"}, "created_at": 0, "deadline": 1},
+         {"id": 92, "tool": "python_exec", "args": {}, "created_at": time.time(),
+          "deadline": time.time() + 3600}],
+        open(os.path.join(tmp, "pending-approvals.json"), "w", encoding="utf-8"))
+recovered = webmod.recover_pending_approvals()
+assert [r["recovered"] for r in recovered] == ["timeout", "interrupted"], recovered
+assert _j.load(open(os.path.join(tmp, "pending-approvals.json"), encoding="utf-8")) == []
+state = save_state()
+assert os.path.exists(os.path.join(tmp, "state.json")) and "bot_status" in state
+report = recover_state(); assert "interrupted_checkpoints" in report
+print("19 常驻恢复 OK")
+print("全部 19 项通过")
