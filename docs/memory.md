@@ -28,12 +28,17 @@ root 目录（`data/memory-<bot>/`），物理隔离：小满存的，工程师�
 必须先调 `memory_search`；查空明确答「我这边没有相关记录」，严禁推测。
 没有这条时模型会直接编（实测编过一整套找回 Wi-Fi 密码的教程）。
 
-## 冲突消解的现状（如实说明）
+## 冲突消解（存储层已补）
 
-改口「现在改喝美式」后，模型能答美式并注明旧偏好已改——但消解发生在
-**推理时**：存储层新旧条目都保留，没有 supersede 标记。记忆量小
-（几十条）时模型判得准；过百条后判错概率上升，届时需在存储层补
-supersede/失效标记。这是已知欠账，不是已完成功能。
+条目带 `status`（current/superseded/retired）、`source`、
+`supersedes`/`superseded_by` 互链。写入带 `conflict_key`
+（`Assistant.remember(text, conflict_key="drink")`）时，同 kind+key 的
+旧 current 自动标 superseded，`recall` 默认只返回 current，
+`include_superseded=True` 可查历史。写入走结构化校验：类型/来源/时间
+必填，密钥样式拒绝落盘。
+
+短板：没带 conflict_key 的旧条目不会自动标记，仍靠模型推理消解；
+不做语义自动冲突检测。细节见 [reliability.md](reliability.md)。
 
 ## 数据在哪
 
