@@ -73,6 +73,11 @@ class MemoryItem:
     salience: float = 0.5
     ts: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: new_id("mem"))
+    # 存储层冲突标记：current 当前有效 / superseded 被新条目取代 / retired 退休
+    status: str = "current"
+    source: str = "assistant"
+    supersedes: Optional[str] = None
+    superseded_by: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -87,15 +92,21 @@ class MemoryItem:
                 else MemoryLayer(str(d.get("layer", "")).strip().lower())
         except ValueError as e:
             raise ValueError(f"MemoryItem.layer 不合法: {d.get('layer')!r}") from e
-        meta = d.get("meta")
+        meta = d.get("meta") if isinstance(d.get("meta"), dict) else {}
         return cls(
             layer=layer,
             kind=_req_str(d, "kind", "MemoryItem"),
             text=_req_text(d, "text", "MemoryItem"),
-            meta=dict(meta) if isinstance(meta, dict) else {},
+            meta=dict(meta),
             salience=min(1.0, max(0.0, _opt_float(d, "salience", 0.5))),
             ts=_opt_float(d, "ts", time.time()),
             id=_opt_str(d, "id") or new_id("mem"),
+            status=(str(d.get("status") or "current").strip().lower()
+                    if str(d.get("status") or "current").strip().lower()
+                    in ("current", "superseded", "retired") else "current"),
+            source=_opt_str(d, "source") or _opt_str(meta, "source") or "assistant",
+            supersedes=_opt_str(d, "supersedes") or None,
+            superseded_by=_opt_str(d, "superseded_by") or None,
         )
 
 @dataclass
