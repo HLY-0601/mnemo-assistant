@@ -18,7 +18,7 @@
 pip install -r requirements.txt   # numpy + requests，内核已 vendor 在 sea/
 python assistant.py xiaoman       # 命令行，或 bianji / gongcheng
 python web.py                     # 网页，打开 http://127.0.0.1:8765
-python tests.py                   # 9 项离线测试
+python tests.py                   # 13 项离线测试
 ```
 
 
@@ -43,6 +43,12 @@ python tests.py                   # 9 项离线测试
 - **Skills**（Alma 式）：`skills/*.md` 每技能一文件，自带写作润色 / 代码审查 / 日常规划，任务自动注入
 - **MCP 客户端**（Alma 式）：标准库 stdio JSON-RPC 连 MCP server，配置见 `mcp.example.json`，调用走审批
 - **内置浏览器**（Alma 式）：`browse(url)` 抓网页正文，限 http/https、超时与大小上限
+- **学习闭环**（Hermes 式）：任务后自动提炼技能草稿到 `skills/learned/` 待审，
+  批准才生效；使用计数记成败，`dream()` 退休低成功率技能
+- **多 bot 派活**（DeepSeekBot 式）：`delegate(bot, task)` 把子任务派给另一个 bot
+  并拿回结果，记忆仍隔离、危险工具审批不变，嵌套上限 2 防死循环
+- **文档编译**（knowledge-compiler 式）：`compile_doc(path)` 把 PDF/txt/md 编译成
+  带来源标注的 Markdown 笔记并分块进对应 bot 记忆（走审批）
 - **OpenAI 兼容接口**：`/v1/models` + `/v1/chat/completions`（含 SSE 流式），
   三个 bot 当三个模型，Sable 等聊天前端填自定义服务地址即可直连
 
@@ -74,6 +80,7 @@ clone 下来装好依赖直接跑，不依赖作者本地仓库。
 - [Composio](docs/composio.md) — 可选连接、项目 key 坑
 - [Alma 融合](docs/alma-fusion.md) — 借了什么、没借什么
 - [Sable 融合](docs/sable-fusion.md) — Sable 前端直连 mnemo 后端的配置与边界
+- [三项融合](docs/hermes-deepseekbot-knowledge-fusion.md) — Hermes 学习闭环 / 多 bot 派活 / 文档编译，借了什么、短板在哪
 - [FAQ](docs/faq.md)
 
 ## 文件
