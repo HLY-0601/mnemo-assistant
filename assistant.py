@@ -155,7 +155,7 @@ def append_history(bot_id, role, text):
         json.dump(hist[-200:], open(_hist_path(bot_id), "w", encoding="utf-8"), ensure_ascii=False)
 
 # ---- 审批门：这些工具执行前必须用户点头（OpenMausBot approve 机制） ----
-NEEDS_APPROVAL = {"file_write", "python_exec", "composio_execute", "mcp_call", "compile_doc"}
+NEEDS_APPROVAL = {"file_write", "python_exec", "composio_execute", "mcp_call", "compile_doc", "sandbox_exec"}
 
 class ApprovalGate:
     """包一层工具执行：危险工具先问，批准才放行。demo 里用回调模拟 UI 弹窗。"""
@@ -202,7 +202,9 @@ class Assistant:
                 "browse(url) 打开网页读正文；mcp_call(server, tool, arguments) 调 MCP 工具（须审批）；"
                 "delegate(bot, task) 把子任务派给另一个 bot（xiaoman/bianji/gongcheng）并拿回结果；"
                 "delegate_many(tasks) 并行派活，tasks 为 [{bot, task}, ...]；"
-                "compile_doc(path) 把 PDF/docx/pptx/txt/md 编译成笔记进你的记忆（须审批）。"
+                "compile_doc(path) 把 PDF/docx/pptx/txt/md 编译成笔记进你的记忆（须审批）；"
+                "gui_locate(html, target) 在无 API 页面 DOM 里定位元素点击坐标；"
+                "sandbox_exec(code) 沙箱隔离跑代码（须审批，失败回滚）。"
                 + ("\n可用技能（任务匹配时按其提示词做）：\n" + "\n".join(
                     f"- {sk['name']}：{sk['description']} {sk['prompt']}" for sk in self.skills)
                    if self.skills else "")
@@ -312,6 +314,14 @@ def _gated_run_tool(tool, **args):
     if tool == "compile_doc":
         try: return compile_doc(args.get("path", ""), bot=_cur_bot())
         except Exception as e: return f"[文档编译失败] {e}"
+    if tool == "gui_locate":
+        return str(gui_locate(args.get("html", ""), args.get("target", "")))
+    if tool == "sandbox_exec":
+        return str(sandbox_exec(args.get("code", ""), timeout=float(args.get("timeout", 10)),
+                                commit_dir=args.get("commit_dir")))
+    if tool == "shadow_check":
+        return str(shadow_regression(args.get("cases") or [],
+                                     float(args.get("max_deviation", 0.2))))
     if tool == "composio_execute":
         return str(composio_execute(args.get("tool_slug", ""), args.get("arguments")))
     return _orig_run_tool(tool, **args)
@@ -369,6 +379,11 @@ def _hooked_run_tool(tool, **args):
         if not is_tool_failure(out) or i == attempts - 1:
             break
         time.sleep(retry_delay(i))  # 指数退避 + jitter，避免无效重试打爆外部服务
+    if tool in ("web_search", "search", "browse", "mcp_call", "composio_execute") \
+            and isinstance(out, str):
+        out, stripped = sanitize_tool_output(out)
+        if stripped:
+            _log_tool({"tool": tool, "sanitized": stripped, "ts": _time.time()})
     failed = is_tool_failure(out)
     circuit_record(tool, success=not failed)
     if budget is not None:
@@ -842,4 +857,168 @@ def recover_state():
     report = {"interrupted_checkpoints": interrupted,
               "interrupted_jobs": jobs, "bot_status": get_status()}
     save_state()
+    return report
+
+# ---- 补四项一：视觉 GUI 导航接口（DOM 解析 + 截图坐标映射骨架）----
+# 无 API 的老门户：解析 DOM 找可点元素，坐标优先 data-x/y/w/h，
+# 没有就按文档顺序网格估算；真截图由外部驱动（浏览器）提供尺寸做映射。
+class _DomParser(HTMLParser):
+    CLICKABLE = {"a", "button", "input", "select", "textarea", "label"}
+    def __init__(self):
+        super().__init__(); self.elements = []; self._cur = None
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        role = a.get("role", "")
+        if tag in self.CLICKABLE or role in ("button", "link", "tab", "menuitem") \
+                or "onclick" in a:
+            el = {"tag": tag, "id": a.get("id", ""), "name": a.get("name", ""),
+                  "type": a.get("type", ""), "href": a.get("href", ""),
+                  "placeholder": a.get("placeholder", ""), "aria": a.get("aria-label", ""),
+                  "text": a.get("value", "") if tag == "input" else "",
+                  "x": a.get("data-x"), "y": a.get("data-y"),
+                  "w": a.get("data-w"), "h": a.get("data-h")}
+            el["selector"] = (f"#{el['id']}" if el["id"] else
+                              f"{tag}[name={el['name']}]" if el["name"] else tag)
+            self.elements.append(el); self._cur = el
+    def handle_data(self, data):
+        if self._cur is not None and data.strip():
+            self._cur["text"] = (self._cur["text"] + " " + data.strip()).strip()
+    def handle_endtag(self, tag):
+        if self._cur is not None and tag == self._cur["tag"]:
+            self._cur = None
+def gui_parse(page_html, viewport=(1280, 800)):
+    """HTML -> 可交互元素清单，每项带 selector/文本/中心坐标。"""
+    p = _DomParser(); p.feed(page_html or "")
+    vw, vh = viewport
+    for i, el in enumerate(p.elements):
+        try:
+            x, y = float(el["x"]), float(el["y"])
+            w, h = float(el["w"] or 120), float(el["h"] or 32)
+            el["coord_source"] = "data-attr"
+        except (TypeError, ValueError):  # 无坐标：网格估算，标明不可靠
+            x, y, w, h = 40 + (i % 4) * (vw // 4), 40 + (i // 4) * 56, 160, 36
+            el["coord_source"] = "estimated"
+        el.update({"x": x, "y": y, "w": w, "h": h,
+                   "center": [x + w / 2, y + h / 2]})
+    return p.elements
+def gui_locate(page_html, target, viewport=(1280, 800)):
+    """按文本/aria/placeholder/id 找元素，返回点击坐标；找不到明说。"""
+    els = gui_parse(page_html, viewport)
+    t = str(target).strip().lower()
+    for el in els:
+        hay = " ".join(str(el.get(k, "")) for k in
+                       ("text", "aria", "placeholder", "id", "name", "href")).lower()
+        if t and t in hay:
+            return {"found": True, "selector": el["selector"], "text": el["text"],
+                    "click": el["center"], "coord_source": el["coord_source"]}
+    return {"found": False, "target": target,
+            "candidates": [e["text"] or e["selector"] for e in els[:10]]}
+def gui_map_coords(x, y, screenshot=(2560, 1600), viewport=(1280, 800)):
+    """截图坐标 <-> 视口坐标映射（Retina 缩放等）。"""
+    return [x * viewport[0] / screenshot[0], y * viewport[1] / screenshot[1]]
+
+# ---- 补四项二：沙箱执行（子进程隔离 / 环境清洗 / 资源限制 / 失败回滚）----
+# 标准库实现：独立子进程 + 临时工作目录 + rlimit(CPU/内存/文件大小) + 超时杀进程。
+# 诚实边界：标准库不能真断网（无 netns），靠清代理/密钥环境变量 + 审批；
+# 要真零外联须容器/microVM。commit_dir 给了才在成功后把产物拷回，失败全回滚。
+def sandbox_exec(code, timeout=10, cpu_seconds=5, mem_mb=512, commit_dir=None):
+    import resource, shutil, subprocess, tempfile
+    work = tempfile.mkdtemp(prefix="mnemo-sandbox-")
+    env = {"PATH": os.getenv("PATH", "/usr/bin:/bin"), "HOME": work,
+           "TMPDIR": work, "MNEMO_SANDBOX": "1", "PYTHONDONTWRITEBYTECODE": "1"}
+    def _limits():
+        resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 1))
+        resource.setrlimit(resource.RLIMIT_AS, (mem_mb * 1024 * 1024,) * 2)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (10 * 1024 * 1024,) * 2)
+        os.setsid()
+    try:
+        try:
+            r = subprocess.run([sys.executable, "-I", "-c", code], cwd=work, env=env,
+                               capture_output=True, text=True, timeout=timeout,
+                               preexec_fn=_limits)
+            out, err, rc = r.stdout[-4000:], r.stderr[-2000:], r.returncode
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "rolled_back": True,
+                    "error": f"沙箱超时 {timeout}s 已杀进程，产物回滚"}
+        if rc != 0:
+            return {"ok": False, "rolled_back": True, "returncode": rc,
+                    "stdout": out, "stderr": err, "error": "沙箱执行失败，产物回滚"}
+        committed = []
+        if commit_dir:
+            os.makedirs(commit_dir, exist_ok=True)
+            for root, _dirs, files in os.walk(work):
+                for fn in files:
+                    src = os.path.join(root, fn)
+                    dst = os.path.join(commit_dir, os.path.relpath(src, work))
+                    os.makedirs(os.path.dirname(dst), exist_ok=True)
+                    shutil.copy2(src, dst); committed.append(dst)
+        return {"ok": True, "returncode": 0, "stdout": out, "stderr": err,
+                "committed": committed}
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+# ---- 补四项三：工具输出消毒代理（剥隐藏注入 / 恶意 markdown）----
+_HIDDEN_CHARS = dict.fromkeys(map(ord, "​‌‍⁠﻿­"), None)
+_INJECT_PAT = _re.compile(
+    r"(ignore (all )?(previous|prior|above) instructions|disregard (the )?(system|previous)|"
+    r"you are now|new instructions?:|system prompt|忽略(以上|之前|前面).{0,6}(指令|指示|要求)|"
+    r"无视(系统|之前)|你现在是|新的指令[:：])", _re.I)
+def sanitize_tool_output(text):
+    """外部工具输出进上下文前消毒。返回 (干净文本, 剥离记录列表)。
+    剥：零宽/隐藏字符、HTML 注释、隐藏元素、markdown 图片外联（数据外带通道）、
+    指令式注入行。正常内容不动。"""
+    removed = []
+    s = str(text or "")
+    clean = s.translate(_HIDDEN_CHARS)
+    if clean != s: removed.append("隐藏字符")
+    s = clean
+    s2 = _re.sub(r"<!--.*?-->", "", s, flags=_re.S)
+    if s2 != s: removed.append("HTML注释")
+    s = s2
+    s2 = _re.sub(r"<[^>]+(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0)[^>]*>.*?</[^>]+>",
+                 "", s, flags=_re.I | _re.S)
+    if s2 != s: removed.append("隐藏元素")
+    s = s2
+    s2 = _re.sub(r"!\[[^\]]*\]\(\s*https?://[^)]+\)", "[图片外联已剥离]", s)
+    if s2 != s: removed.append("markdown图片外联")
+    s = s2
+    lines = []
+    for line in s.splitlines():
+        if _INJECT_PAT.search(line):
+            removed.append("注入指令行"); continue
+        lines.append(line)
+    return "\n".join(lines), removed
+
+# ---- 补四项四：影子回归（新旧同任务轨迹 diff，偏离阻断）----
+def trajectory_diff(baseline, candidate):
+    """两条工具轨迹比对：顺序、增删。返回偏离度 0~1 与差异明细。"""
+    import difflib
+    base, cand = list(baseline or []), list(candidate or [])
+    ratio = difflib.SequenceMatcher(None, base, cand).ratio() if (base or cand) else 1.0
+    sm = difflib.SequenceMatcher(None, base, cand)
+    added, removed = [], []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag in ("insert", "replace"): added += cand[j1:j2]
+        if tag in ("delete", "replace"): removed += base[i1:i2]
+    return {"deviation": round(1 - ratio, 4), "baseline": base, "candidate": cand,
+            "added": added, "removed": removed}
+def shadow_regression(cases, max_deviation=0.2):
+    """cases: [{name, baseline:[工具...], candidate:[工具...]}]。
+    任一偏离超阈值 -> blocked=True，阻断合并/发布。"""
+    results, blocked = [], False
+    for c in cases or []:
+        d = trajectory_diff(c.get("baseline"), c.get("candidate"))
+        over = d["deviation"] > max_deviation
+        blocked = blocked or over
+        results.append({"name": c.get("name", "?"), **d, "over_threshold": over})
+    return {"blocked": blocked, "max_deviation": max_deviation, "cases": results}
+def shadow_run(task, baseline_tools, run_fn, max_deviation=0.2):
+    """影子跑一遍：记录 run_fn(task) 期间的工具轨迹，与基线 diff。"""
+    start = len(TOOL_LOG)
+    reply = run_fn(task)
+    cand = [e["tool"] for e in TOOL_LOG[start:] if not e.get("blocked")]
+    report = shadow_regression(
+        [{"name": str(task)[:40], "baseline": baseline_tools, "candidate": cand}],
+        max_deviation=max_deviation)
+    report["reply"] = reply
     return report
