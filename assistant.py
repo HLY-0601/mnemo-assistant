@@ -14,7 +14,8 @@ sea/ 为 vendored 内核，来源 HLY-0601/mnemo-sonnet-agent main @ c89ffc2
 （本地 clone 实际版本），见 sea/VENDOR.md。clone 下来装好 numpy 即可跑。
 """
 from __future__ import annotations
-import html, json, os, re, sys, threading, time, urllib.parse, urllib.request
+import html, json, os, random, re, sys, threading, time, urllib.parse, urllib.request, uuid
+from concurrent.futures import ThreadPoolExecutor
 # 优先用仓库内 vendored 的 sea/；没有才回退作者本地 mnemo 仓库
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE if os.path.isdir(os.path.join(_HERE, "sea"))
@@ -146,10 +147,12 @@ def _hist_path(bot_id): return os.path.join(data_dir(), f"history-{bot_id}.json"
 def load_history(bot_id):
     try: return json.load(open(_hist_path(bot_id), encoding="utf-8"))
     except Exception: return []
+_hist_lock = threading.Lock()
 def append_history(bot_id, role, text):
-    hist = load_history(bot_id)
-    hist.append({"role": role, "text": text, "ts": time.time()})
-    json.dump(hist[-200:], open(_hist_path(bot_id), "w", encoding="utf-8"), ensure_ascii=False)
+    with _hist_lock:
+        hist = load_history(bot_id)
+        hist.append({"role": role, "text": text, "ts": time.time()})
+        json.dump(hist[-200:], open(_hist_path(bot_id), "w", encoding="utf-8"), ensure_ascii=False)
 
 # ---- 审批门：这些工具执行前必须用户点头（OpenMausBot approve 机制） ----
 NEEDS_APPROVAL = {"file_write", "python_exec", "composio_execute", "mcp_call", "compile_doc"}
@@ -186,8 +189,11 @@ class Assistant:
         self.memory = MemoryEngine(root=os.path.join(data_dir(), f"memory-{bot_id}"))
         self.gate = ApprovalGate(approve_fn); self.gate.bot_id = bot_id
         self.skills = SKILLS
+        try: max_steps = max(1, int(os.getenv("MNEMO_MAX_STEPS", "6")))
+        except ValueError: max_steps = 6
         self.agent = ReActAgent(make_backend(), memory=self.memory,
-                                name=self.name, config=AgentConfig(max_steps=6))
+                                name=self.name, config=AgentConfig(max_steps=max_steps))
+        self._chat_lock = threading.RLock()  # 同 bot 并行请求串行化，防记忆/轨迹打架
         _register_bot(self)
     def build_task(self, text: str) -> str:
         return (self.persona + "\n硬约束：涉及用户的个人信息、偏好、历史约定、此前提到过的任何事实，"
@@ -195,30 +201,55 @@ class Assistant:
                 "\n额外工具：remind(text, minutes) 设提醒；web_search(query) 真网页搜索；"
                 "browse(url) 打开网页读正文；mcp_call(server, tool, arguments) 调 MCP 工具（须审批）；"
                 "delegate(bot, task) 把子任务派给另一个 bot（xiaoman/bianji/gongcheng）并拿回结果；"
-                "compile_doc(path) 把 PDF/txt/md 编译成笔记进你的记忆（须审批）。"
+                "delegate_many(tasks) 并行派活，tasks 为 [{bot, task}, ...]；"
+                "compile_doc(path) 把 PDF/docx/pptx/txt/md 编译成笔记进你的记忆（须审批）。"
                 + ("\n可用技能（任务匹配时按其提示词做）：\n" + "\n".join(
                     f"- {sk['name']}：{sk['description']} {sk['prompt']}" for sk in self.skills)
                    if self.skills else "")
                 + f"\n用户说：{text}")
-    def chat(self, text: str) -> str:
-        global _active_gate, _active_bot; _active_gate = self.gate; _active_bot = self.bot_id
+    def chat(self, text: str, expected=None, skill=None) -> str:
+        """跑一轮对话。expected 给了就自动判定成败并记技能统计
+        （skill 指定技能名；不指定则按技能名是否出现在任务里匹配）。"""
+        with self._chat_lock:
+            return self._chat_locked(text, expected=expected, skill=skill)
+    def _chat_locked(self, text, expected=None, skill=None):
+        global _active_gate, _active_bot
+        _active_gate = self.gate; _active_bot = self.bot_id
+        _ctx.bot, _ctx.gate = self.bot_id, self.gate
         _register_bot(self)
         from sea.agent.tools import bind_memory; bind_memory(self.memory)
+        # 预算：顶层对话新建；派活嵌套/并行沿用派活方的共享预算
+        budget = getattr(_ctx, "budget", None)
+        own_budget = budget is None or getattr(_delegate_depth, "n", 0) == 0
+        if own_budget:
+            budget = RunBudget.from_env(); _ctx.budget = budget
+        budget.charge_text(text)
         append_history(self.bot_id, "user", text)
         set_status(self.bot_id, "thinking")
+        save_checkpoint(self.bot_id, text, stage="running")
         log_start = len(TOOL_LOG)
         try: traj = self.agent.run(self.build_task(text))
         finally: set_status(self.bot_id, "idle")
         reply = getattr(traj, "final_answer", None) or str(traj)
         append_history(self.bot_id, "bot", reply)
+        save_checkpoint(self.bot_id, text, stage="done", reply=reply[:500])
+        # 技能成败自动判定：有预期就比对，记 record_skill_use
+        if expected is not None:
+            success = judge_outcome(reply, expected)
+            if success is not None:
+                names = [skill] if skill else [sk["name"] for sk in self.skills
+                                               if sk["name"] in text]
+                for name in names:
+                    record_skill_use(name, success=success)
         # Hermes 学习闭环：用了工具的任务自动提炼技能草稿（待审，不直接生效）
         used = [e["tool"] for e in TOOL_LOG[log_start:] if not e.get("blocked")]
         if used and len(text.strip()) >= 8 and os.getenv("MNEMO_LEARN", "1") != "0":
             try: distill_skill(self.bot_id, text, reply, used)
             except Exception: pass
         return reply
-    def remember(self, text: str):
-        return self.memory.remember(text)
+    def remember(self, text: str, kind="note", source="user", conflict_key=None):
+        meta = {"conflict_key": conflict_key} if conflict_key else None
+        return self.memory.remember(text, kind=kind, source=source, meta=meta)
 
 if __name__ == "__main__":
     bot = Assistant(sys.argv[1] if len(sys.argv) > 1 else "xiaoman",
@@ -254,11 +285,15 @@ class ShironeBackend:
 import sea.agent.react as _react
 _orig_run_tool = _react.run_tool
 _active_gate = None; _active_bot = "xiaoman"
+_ctx = threading.local()  # 并行派活时每线程自己的 bot/gate/budget
+def _cur_bot(): return getattr(_ctx, "bot", None) or _active_bot
+def _cur_gate(): return getattr(_ctx, "gate", None) or _active_gate
 def _gated_run_tool(tool, **args):
-    if _active_gate is not None and not _active_gate.check(tool, args):
+    gate = _cur_gate()
+    if gate is not None and not gate.check(tool, args):
         return f"用户未批准执行 {tool}，已取消。"
     if tool == "remind":
-        return remind(bot=_active_bot, **args)
+        return remind(bot=_cur_bot(), **args)
     if tool in ("web_search", "search"):  # search 接真网页搜索，不再是占位
         try: return web_search(args.get("query", ""))
         except Exception as e: return f"[搜索失败] {e}"
@@ -272,8 +307,10 @@ def _gated_run_tool(tool, **args):
         except Exception as e: return f"[MCP 调用失败] {e}"
     if tool == "delegate":
         return delegate(args.get("bot", ""), args.get("task", ""))
+    if tool == "delegate_many":
+        return delegate_many(args.get("tasks") or [])
     if tool == "compile_doc":
-        try: return compile_doc(args.get("path", ""), bot=_active_bot)
+        try: return compile_doc(args.get("path", ""), bot=_cur_bot())
         except Exception as e: return f"[文档编译失败] {e}"
     if tool == "composio_execute":
         return str(composio_execute(args.get("tool_slug", ""), args.get("arguments")))
@@ -306,13 +343,37 @@ def hook_check(tool, args):
     return None
 
 _orig_gated = _gated_run_tool
+_tool_log_lock = threading.Lock()
+def _log_tool(entry):
+    with _tool_log_lock: TOOL_LOG.append(entry)
 def _hooked_run_tool(tool, **args):
+    """工具执行总闸：钩子拦截 -> 预算/熔断检查 -> 执行（可重试工具退避重试）-> 记账。"""
     blocked = hook_check(tool, args)
     if blocked:
-        TOOL_LOG.append({"tool": tool, "blocked": True, "ts": _time.time()})
+        _log_tool({"tool": tool, "blocked": True, "ts": _time.time()})
         return blocked
-    out = _orig_gated(tool, **args)
-    TOOL_LOG.append({"tool": tool, "blocked": False, "ts": _time.time()})
+    budget = getattr(_ctx, "budget", None)
+    if budget is not None:
+        why = budget.check_tool(tool)
+        if why:
+            _log_tool({"tool": tool, "blocked": True, "ts": _time.time(), "budget": why})
+            return why
+    why = circuit_check(tool)
+    if why:
+        _log_tool({"tool": tool, "blocked": True, "ts": _time.time(), "circuit": why})
+        return why
+    attempts = retry_attempts() if tool in RETRYABLE_TOOLS else 1
+    out = None
+    for i in range(attempts):
+        out = _orig_gated(tool, **args)
+        if not is_tool_failure(out) or i == attempts - 1:
+            break
+        time.sleep(retry_delay(i))  # 指数退避 + jitter，避免无效重试打爆外部服务
+    failed = is_tool_failure(out)
+    circuit_record(tool, success=not failed)
+    if budget is not None:
+        budget.charge_tool(tool, out)
+    _log_tool({"tool": tool, "blocked": False, "failed": failed, "ts": _time.time()})
     return out
 _react.run_tool = _hooked_run_tool
 
@@ -330,12 +391,15 @@ def dream(bot_id="xiaoman"):
         items = items.get("items", [])
     seen, retired = {}, 0
     for it in items:
+        it.setdefault("status", "current"); it.setdefault("source", "assistant")
+        if it["status"] != "current":
+            continue  # superseded/retired 不动，冲突标记保留
         text = (it.get("text") or it.get("content") or "").strip()
         key = text[:40]
         if key in seen and text:
             it["status"] = "retired"; retired += 1
         else:
-            seen[key] = it; it.setdefault("status", "current")
+            seen[key] = it
     _json.dump(items, open(path, "w", encoding="utf-8"), ensure_ascii=False)
     return {"bot": bot_id, "total": len(items), "retired": retired, "skills_retired": skills_retired}
 
@@ -375,16 +439,19 @@ def _stats_path(): return os.path.join(data_dir(), "skill-stats.json")
 def _load_stats():
     try: return json.load(open(_stats_path(), encoding="utf-8"))
     except Exception: return {}
+_stats_lock = threading.Lock()
 def record_skill_use(name, success=True):
-    stats = _load_stats(); st = stats.setdefault(name, {"uses": 0, "ok": 0, "fail": 0, "improvements": []})
-    st["uses"] += 1; st["ok" if success else "fail"] += 1
-    json.dump(stats, open(_stats_path(), "w", encoding="utf-8"), ensure_ascii=False)
-    return st
+    with _stats_lock:
+        stats = _load_stats(); st = stats.setdefault(name, {"uses": 0, "ok": 0, "fail": 0, "improvements": []})
+        st["uses"] += 1; st["ok" if success else "fail"] += 1
+        json.dump(stats, open(_stats_path(), "w", encoding="utf-8"), ensure_ascii=False)
+        return st
 def record_skill_improvement(name, note):
-    stats = _load_stats(); st = stats.setdefault(name, {"uses": 0, "ok": 0, "fail": 0, "improvements": []})
-    st["improvements"].append({"ts": _time.time(), "note": note})
-    json.dump(stats, open(_stats_path(), "w", encoding="utf-8"), ensure_ascii=False)
-    return st
+    with _stats_lock:
+        stats = _load_stats(); st = stats.setdefault(name, {"uses": 0, "ok": 0, "fail": 0, "improvements": []})
+        st["improvements"].append({"ts": _time.time(), "note": note})
+        json.dump(stats, open(_stats_path(), "w", encoding="utf-8"), ensure_ascii=False)
+        return st
 def retire_bad_skills(min_uses=3, min_rate=0.34):
     """dream 用：用过 >=min_uses 且成功率 <min_rate 的已批准技能标退休并移走。"""
     stats, retired = _load_stats(), []
@@ -400,33 +467,122 @@ def retire_bad_skills(min_uses=3, min_rate=0.34):
     return retired
 
 # ---- 融合二：DeepSeekBot 多 bot 编排（借 BotHarness/DeepSeekBot 形态，MIT）----
-# delegate(bot, task)：派活给另一个 bot，结果回传；记忆仍隔离，审批门沿用派活方。
+# delegate(bot, task) 同步派活；delegate_many 并行派活（线程池）；
+# submit_delegate 入队异步跑，get_delegate_job/list_delegate_jobs 查进度，
+# web 端 GET /delegate/jobs 同接口。记忆仍隔离，审批门沿用派活方。
 _bot_registry = {}
 def _register_bot(inst): _bot_registry[inst.bot_id] = inst
 _delegate_depth = threading.local()
-def delegate(bot_id, task):
+
+def _delegate(bot_id, task, caller_bot, caller_gate, depth, budget=None):
     if bot_id not in BOTS: return f"没有这个 bot：{bot_id}（可选 {','.join(BOTS)}）"
-    if bot_id == _active_bot: return "不能派活给自己"
-    depth = getattr(_delegate_depth, "n", 0)
+    if bot_id == caller_bot: return "不能派活给自己"
     if depth >= 2: return "派活层级太深，已拒绝（防 bot 互相派活死循环）"
-    caller_gate, caller_bot = _active_gate, _active_bot
     target = _bot_registry.get(bot_id)
     if target is None:  # 新建实例，审批回调沿用派活方，危险工具仍须用户点头
         target = Assistant(bot_id, approve_fn=caller_gate.approve_fn if caller_gate else (lambda t, a: True))
+    _ctx.bot, _ctx.gate = bot_id, target.gate
+    if budget is not None: _ctx.budget = budget
     _delegate_depth.n = depth + 1
     try:
         reply = target.chat(task)
     finally:
         _delegate_depth.n = depth
-        globals()["_active_gate"], globals()["_active_bot"] = caller_gate, caller_bot
+        _ctx.bot, _ctx.gate = caller_bot, caller_gate
         caller = _bot_registry.get(caller_bot)
         if caller is not None:
             from sea.agent.tools import bind_memory; bind_memory(caller.memory)
     return f"[{BOTS[bot_id]['name']} 回报] {reply}"
 
+def delegate(bot_id, task):
+    return _delegate(bot_id, task, _cur_bot(), _cur_gate(),
+                     getattr(_delegate_depth, "n", 0), getattr(_ctx, "budget", None))
+
+# 任务队列 + 进度回传：job 落 data/delegate-jobs.json，崩溃后可恢复标记
+_jobs = {}; _jobs_lock = threading.Lock(); _pool = None
+def _jobs_path(): return os.path.join(data_dir(), "delegate-jobs.json")
+def _persist_jobs():
+    with _jobs_lock:
+        _atomic_json(_jobs_path(), list(_jobs.values()))
+def _set_job(job_id, **kw):
+    with _jobs_lock:
+        job = _jobs.setdefault(job_id, {"id": job_id})
+        job.update(kw); snapshot = dict(job)
+    _persist_jobs(); return snapshot
+def get_delegate_job(job_id):
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job: return dict(job)
+    for job in _read_json(_jobs_path(), []):
+        if job.get("id") == job_id: return job
+    return None
+def list_delegate_jobs():
+    with _jobs_lock:
+        if _jobs: return [dict(j) for j in _jobs.values()]
+    return _read_json(_jobs_path(), [])
+def _get_pool(max_workers=3):
+    global _pool
+    if _pool is None:
+        _pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="delegate")
+    return _pool
+def submit_delegate(bot_id, task, caller_bot=None, caller_gate=None, on_progress=None):
+    """入队并行派活，立即返回 job_id；进度 queued->running->done/failed。"""
+    caller_bot = caller_bot or _cur_bot(); caller_gate = caller_gate or _cur_gate()
+    depth = getattr(_delegate_depth, "n", 0); budget = getattr(_ctx, "budget", None)
+    job_id = "job_" + uuid.uuid4().hex[:10]
+    _set_job(job_id, bot=bot_id, task=task, caller=caller_bot, status="queued",
+             progress=0, created_at=time.time(), result=None, error=None)
+    def _run():
+        _set_job(job_id, status="running", progress=50, started_at=time.time())
+        if on_progress: on_progress(get_delegate_job(job_id))
+        try:
+            result = _delegate(bot_id, task, caller_bot, caller_gate, depth, budget)
+            failed = result.startswith(("没有这个 bot", "不能派活", "派活层级"))
+            _set_job(job_id, status="failed" if failed else "done", progress=100,
+                     result=result, finished_at=time.time())
+        except Exception as e:
+            _set_job(job_id, status="failed", progress=100,
+                     error=f"{type(e).__name__}: {e}", finished_at=time.time())
+        if on_progress: on_progress(get_delegate_job(job_id))
+    _get_pool().submit(_run)
+    return job_id
+def wait_delegate_job(job_id, timeout=60):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        job = get_delegate_job(job_id)
+        if job and job["status"] in ("done", "failed", "interrupted"): return job
+        time.sleep(0.02)
+    return get_delegate_job(job_id)
+def delegate_many(tasks, max_workers=3, on_progress=None):
+    """并行派活：tasks=[{bot, task}, ...] 或 [(bot, task), ...]，等全部完成拼回报。"""
+    norm = []
+    for t in tasks or []:
+        if isinstance(t, dict): norm.append((t.get("bot", ""), t.get("task", "")))
+        elif isinstance(t, (list, tuple)) and len(t) >= 2: norm.append((t[0], t[1]))
+    if not norm: return "delegate_many 没有任务"
+    job_ids = [submit_delegate(b, t, on_progress=on_progress) for b, t in norm]
+    out = []
+    for job_id in job_ids:
+        job = wait_delegate_job(job_id)
+        out.append(job.get("result") or f"[派活失败] {job.get('error') or job['status']}")
+    return "\n".join(out)
+def recover_delegate_jobs(requeue=False):
+    """崩溃恢复：queued/running 的 job 标 interrupted；requeue=True 重新入队。"""
+    interrupted = []
+    for job in _read_json(_jobs_path(), []):
+        if job.get("status") in ("queued", "running"):
+            job["status"] = "interrupted"; interrupted.append(job)
+            with _jobs_lock: _jobs[job["id"]] = job
+    if interrupted: _persist_jobs()
+    if requeue:
+        for job in interrupted:
+            submit_delegate(job["bot"], job["task"], caller_bot=job.get("caller"))
+    return interrupted
+
 # ---- 融合三：knowledge-compiler 文档编译（借 GoogleCloudPlatform 思路，Apache-2.0）----
-# compile_doc(path)：PDF/txt/md -> Markdown 笔记（带来源）+ 分块进对应 bot 记忆。
-# PDF 只用标准库：解 FlateDecode 流、抽 Tj/TJ 文本；扫描件/加密 PDF 抽不到会明说降级。
+# compile_doc(path)：PDF/docx/pptx/txt/md -> Markdown 笔记（带来源）+ 分块进记忆。
+# 全标准库：PDF 解 FlateDecode 抽 Tj/TJ；docx/pptx 是 zip+xml（word/document.xml、
+# ppt/slides/slideN.xml）。扫描件/加密 PDF 抽不到会明说降级，不假装成功。
 def _pdf_text(raw):
     import zlib
     out = []
@@ -450,6 +606,33 @@ def _pdf_unescape(b):
         try: return b.decode(enc)
         except Exception: continue
     return ""
+def _xml_paragraphs(xml_bytes, para_tag, text_tag):
+    """按段落抽文本：para_tag 段落元素内所有 text_tag 文本拼接。"""
+    import xml.etree.ElementTree as ET
+    root = ET.fromstring(xml_bytes); paras = []
+    for para in root.iter(para_tag):
+        text = "".join(node.text or "" for node in para.iter(text_tag)).strip()
+        if text: paras.append(text)
+    return paras
+def _docx_text(path):
+    import zipfile
+    with zipfile.ZipFile(path) as z:
+        xml = z.read("word/document.xml")
+    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    return "\n\n".join(_xml_paragraphs(xml, ns + "p", ns + "t"))
+def _pptx_text(path):
+    import zipfile
+    ns = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    with zipfile.ZipFile(path) as z:
+        slides = sorted((n for n in z.namelist()
+                         if _re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                        key=lambda n: int(_re.search(r"(\d+)", n).group(1)))
+        if not slides: raise ValueError("pptx 里没有幻灯片")
+        pages = []
+        for i, name in enumerate(slides, 1):
+            paras = _xml_paragraphs(z.read(name), ns + "p", ns + "t")
+            pages.append(f"## 第 {i} 页\n\n" + "\n\n".join(paras))
+    return "\n\n".join(pages)
 def compile_doc(path, bot="xiaoman"):
     if bot not in BOTS: return f"没有这个 bot：{bot}"
     if not os.path.isfile(path): return f"文件不存在：{path}"
@@ -460,10 +643,17 @@ def compile_doc(path, bot="xiaoman"):
         if not text.strip():
             return ("PDF 没抽到文本（可能是扫描件或加密 PDF）。标准库降级说明："
                     "装 pypdf 后可换解析器，或先把 PDF 转 txt 再编译。")
+    elif ext in (".docx", ".pptx"):
+        try:
+            text = _docx_text(path) if ext == ".docx" else _pptx_text(path)
+        except Exception as e:
+            return f"{ext} 解析失败（文件损坏或不是标准 Office 格式）：{type(e).__name__}: {e}"
+        if not text.strip():
+            return f"{ext} 没抽到文本（可能是纯图片内容），已降级：先转 txt 再编译。"
     elif ext in (".txt", ".md", ".markdown"):
         text = open(path, encoding="utf-8", errors="ignore").read()
     else:
-        return f"不支持的格式 {ext}，只编译 PDF/txt/md"
+        return f"不支持的格式 {ext}，只编译 PDF/docx/pptx/txt/md"
     title = os.path.splitext(os.path.basename(path))[0]
     chunks = [c.strip() for c in _re.split(r"\n\s*\n", text) if c.strip()][:50]
     notes_dir = os.path.join(data_dir(), f"notes-{bot}"); os.makedirs(notes_dir, exist_ok=True)
@@ -477,5 +667,179 @@ def compile_doc(path, bot="xiaoman"):
         root=os.path.join(data_dir(), f"memory-{bot}"))
     for c in chunks[:20]:
         memory.remember(f"[文档《{title}》] {c[:500]}", kind="doc",
+                        source=os.path.abspath(path),
                         meta={"source": os.path.abspath(path)})
     return f"已编译《{title}》：笔记 {note_path}，{len(chunks)} 段进 {BOTS[bot]['name']} 记忆（带来源标注）"
+
+# ---- 可靠性一：熔断与预算（工具循环上限 / token·步数预算 / 连续失败熔断 / 退避重试）----
+# 环境变量可调：MNEMO_MAX_TOOL_CALLS（默认30）MNEMO_TOKEN_BUDGET（默认30000，
+# 按字符粗估 token）MNEMO_CIRCUIT_THRESHOLD（默认3）MNEMO_CIRCUIT_COOLDOWN（默认60秒）
+# MNEMO_RETRY_ATTEMPTS（默认3）MNEMO_RETRY_BASE（默认0.5秒，测试可设0）
+RETRYABLE_TOOLS = {"web_search", "search", "browse"}  # 只读幂等才重试，写操作不重试
+_FAILURE_MARKS = ("[错误]", "[工具异常]", "[计算失败]", "[搜索失败]", "[打开网页失败]",
+                  "[MCP 调用失败]", "[文档编译失败]", "工具调用失败", "未批准执行")
+def is_tool_failure(out):
+    return isinstance(out, str) and any(m in out for m in _FAILURE_MARKS)
+def retry_attempts():
+    try: return max(1, int(os.getenv("MNEMO_RETRY_ATTEMPTS", "3")))
+    except ValueError: return 3
+def retry_delay(i):
+    try: base = float(os.getenv("MNEMO_RETRY_BASE", "0.5"))
+    except ValueError: base = 0.5
+    return base * (2 ** i) + random.uniform(0, base)
+def retry_with_backoff(fn, attempts=None, sleep=time.sleep):
+    """通用退避重试：fn 返回失败样式或抛异常都重试，最后一次原样返回/抛出。"""
+    attempts = attempts or retry_attempts(); last = None
+    for i in range(attempts):
+        try:
+            out = fn()
+            if not is_tool_failure(out) or i == attempts - 1: return out
+            last = out
+        except Exception:
+            if i == attempts - 1: raise
+        sleep(retry_delay(i))
+    return last
+
+class RunBudget:
+    """一次对话的步数/token 预算，线程安全（并行派活共享同一份）。"""
+    def __init__(self, max_tool_calls=30, token_budget=30000):
+        self.max_tool_calls = max_tool_calls; self.token_budget = token_budget
+        self.tool_calls = 0; self.tokens = 0; self._lock = threading.Lock()
+    @classmethod
+    def from_env(cls):
+        def _int(name, default):
+            try: return max(1, int(os.getenv(name, str(default))))
+            except ValueError: return default
+        return cls(_int("MNEMO_MAX_TOOL_CALLS", 30), _int("MNEMO_TOKEN_BUDGET", 30000))
+    @staticmethod
+    def estimate_tokens(text): return max(1, len(str(text)) // 2)
+    def charge_text(self, text):
+        with self._lock: self.tokens += self.estimate_tokens(text)
+    def check_tool(self, tool):
+        with self._lock:
+            if self.tool_calls >= self.max_tool_calls:
+                return f"预算熔断：本轮工具调用已达上限 {self.max_tool_calls} 次，停止继续调用 {tool}。"
+            if self.tokens >= self.token_budget:
+                return f"预算熔断：本轮 token 估算已达上限 {self.token_budget}，停止继续调用 {tool}。"
+        return None
+    def charge_tool(self, tool, out):
+        with self._lock:
+            self.tool_calls += 1; self.tokens += self.estimate_tokens(out)
+    def snapshot(self):
+        with self._lock:
+            return {"tool_calls": self.tool_calls, "max_tool_calls": self.max_tool_calls,
+                    "tokens": self.tokens, "token_budget": self.token_budget}
+
+_circuit = {}  # tool -> {"fails": 连续失败数, "open_until": 熔断截止时间}
+_circuit_lock = threading.Lock()
+def _circuit_cfg():
+    try: threshold = max(1, int(os.getenv("MNEMO_CIRCUIT_THRESHOLD", "3")))
+    except ValueError: threshold = 3
+    try: cooldown = max(0.0, float(os.getenv("MNEMO_CIRCUIT_COOLDOWN", "60")))
+    except ValueError: cooldown = 60.0
+    return threshold, cooldown
+def circuit_check(tool, now=None):
+    now = time.time() if now is None else now
+    with _circuit_lock:
+        st = _circuit.get(tool)
+        if st and st["open_until"] > now:
+            return (f"熔断中：{tool} 连续失败 {st['fails']} 次，"
+                    f"{st['open_until'] - now:.0f} 秒后自动半开重试。")
+    return None
+def circuit_record(tool, success, now=None):
+    now = time.time() if now is None else now
+    threshold, cooldown = _circuit_cfg()
+    with _circuit_lock:
+        st = _circuit.setdefault(tool, {"fails": 0, "open_until": 0.0})
+        if success:
+            st["fails"] = 0; st["open_until"] = 0.0
+        else:
+            st["fails"] += 1
+            if st["fails"] >= threshold:
+                st["open_until"] = now + cooldown
+        return dict(st)
+def circuit_reset(tool=None):
+    with _circuit_lock:
+        if tool: _circuit.pop(tool, None)
+        else: _circuit.clear()
+
+# ---- 可靠性二：技能成败自动判定（结果与预期比对 -> record_skill_use）----
+def judge_outcome(reply, expected):
+    """expected: str（子串/数值比对）/ list（全部命中）/
+    dict{contains:[], not_contains:[], regex:""}。无预期返回 None（不记账）。"""
+    if expected is None or (isinstance(expected, str) and not expected.strip()):
+        return None
+    text = str(reply or "")
+    if isinstance(expected, dict):
+        ok = all(str(c) in text for c in expected.get("contains", []))
+        ok = ok and all(str(c) not in text for c in expected.get("not_contains", []))
+        if expected.get("regex"):
+            ok = ok and re.search(expected["regex"], text) is not None
+        return bool(ok)
+    if isinstance(expected, (list, tuple)):
+        return all(judge_outcome(text, e) for e in expected)
+    return ReActAgent._judge(text, str(expected))
+def evaluate_skill(name, reply, expected):
+    """判定并记账，返回 True/False/None。"""
+    success = judge_outcome(reply, expected)
+    if success is not None:
+        record_skill_use(name, success=success)
+    return success
+
+# ---- 可靠性三：常驻状态持久化与崩溃恢复 ----
+# data/state.json 汇总快照；checkpoints.json 每 bot 对话断点；
+# delegate-jobs.json 派活任务；pending-approvals.json 待审批（web.py 写）。
+_atomic_lock = threading.Lock()
+def _atomic_json(path, obj):
+    # 唯一临时名 + 锁：并行派活多线程同时落盘不撞 tmp、不写半截
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    with _atomic_lock:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False)
+        os.replace(tmp, path)
+def _read_json(path, default):
+    try: return json.load(open(path, encoding="utf-8"))
+    except Exception: return default
+def save_state():
+    state = {"saved_at": time.time(), "bot_status": get_status(),
+             "checkpoints": _read_json(_checkpoint_path(), {}),
+             "delegate_jobs": list_delegate_jobs()}
+    _atomic_json(os.path.join(data_dir(), "state.json"), state)
+    return state
+def _checkpoint_path(): return os.path.join(data_dir(), "checkpoints.json")
+_checkpoint_lock = threading.Lock()
+def save_checkpoint(bot_id, text, stage="running", reply=None):
+    with _checkpoint_lock:
+        cps = _read_json(_checkpoint_path(), {})
+        cps[bot_id] = {"bot": bot_id, "text": text, "stage": stage,
+                       "reply": reply, "ts": time.time(),
+                       "tools_used": len(TOOL_LOG)}
+        _atomic_json(_checkpoint_path(), cps)
+        return cps[bot_id]
+def recover_checkpoints():
+    """崩溃恢复：stage=running 的断点标 interrupted 返回（不自动重跑，
+    工具可能已执行过，自动重跑有重复副作用风险）；done 的清掉。"""
+    cps = _read_json(_checkpoint_path(), {}); interrupted = []
+    for bot_id, cp in list(cps.items()):
+        if cp.get("stage") == "running":
+            cp["stage"] = "interrupted"; interrupted.append(cp)
+        elif cp.get("stage") == "done":
+            cps.pop(bot_id)
+    _atomic_json(_checkpoint_path(), cps)
+    for k in BOT_STATUS: BOT_STATUS[k] = "idle"  # 崩溃前的 thinking/waiting 不可信
+    return interrupted
+def resume_checkpoint(bot_id, approve_fn=lambda t, a: False):
+    """人工确认后重跑断点任务（默认审批拒绝，危险工具仍须重新点头）。"""
+    cps = _read_json(_checkpoint_path(), {}); cp = cps.get(bot_id)
+    if not cp or cp.get("stage") not in ("interrupted", "running"):
+        return f"{bot_id} 没有可恢复的断点"
+    bot = _bot_registry.get(bot_id) or Assistant(bot_id, approve_fn=approve_fn)
+    return bot.chat(cp["text"])
+def recover_state():
+    """启动恢复总入口：断点 + 派活任务 + 状态复位。返回恢复报告。"""
+    interrupted = recover_checkpoints()
+    jobs = recover_delegate_jobs()
+    report = {"interrupted_checkpoints": interrupted,
+              "interrupted_jobs": jobs, "bot_status": get_status()}
+    save_state()
+    return report
